@@ -9,3 +9,4 @@ examples/*/public/derived
 
 # derived per-session data served locally (?derived=local); regenerate, never commit
 examples/*/public/derived
+site
