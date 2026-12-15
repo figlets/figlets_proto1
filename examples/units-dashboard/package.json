@@ -1,0 +1,13 @@
+{
+  "name": "units-dashboard",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "A 2D dashboard (no 3D): trials, licks and spikes on a timeline, a units table, and per-unit plots for DANDI:000232 (O'Connor lab, cross-modal sensory selection, ALM).",
+  "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview" },
+  "dependencies": {
+    "@figlets/core": "*", "@figlets/nwb": "*", "@figlets/derived-cache": "*", "@figlets/layout": "*",
+    "@figlets/timeline": "*", "@figlets/plots": "*", "@figlets/ephys": "*",
+    "react": "*", "react-dom": "*"
+  }
+}
