@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "dev:dashboard": "npm run dev -w examples/units-dashboard -- --port 5190"
+    "dev:dashboard": "npm run dev -w examples/units-dashboard -- --port 5190",
+    "dev:auditory": "npm run dev -w examples/auditory-cortex -- --port 5191"
   },
   "dependencies": {
     "@react-three/fiber": "^9.8.2",

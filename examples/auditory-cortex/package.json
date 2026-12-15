@@ -1,0 +1,13 @@
+{
+  "name": "auditory-cortex",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "DANDI:000986 (McCormick lab): a head-fixed mouse on a wheel hearing tones, with pupil, running and auditory-cortex units, in 3D with sound.",
+  "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview" },
+  "dependencies": {
+    "@figlets/core": "*", "@figlets/nwb": "*", "@figlets/derived-cache": "*", "@figlets/layout": "*",
+    "@figlets/timeline": "*", "@figlets/ephys": "*", "@figlets/scene3d": "*", "@figlets/audio": "*", "@figlets/apparatus": "*",
+    "react": "*", "react-dom": "*"
+  }
+}

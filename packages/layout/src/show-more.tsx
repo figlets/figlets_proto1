@@ -5,7 +5,7 @@
 //   const els = createElements({ video: false, pupil: false, spikes: true });
 //   <ShowMore elements={els} items={[{ id: "video", label: "Left camera video", size: "streamed" }, …]} />
 //   {useElement(els, "video") && <VideoScreen … />}
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { createStore, useStore, useResource, useSettings, type Store, type Resource, type Settings } from "@figlets/core";
 import { tooltip, type TipContent } from "./tooltip";
 import { SettingsButton } from "./components";
@@ -48,6 +48,8 @@ export function ShowMore({ elements, items, title = "Show more", footer }: { ele
 function Row({ it, on, set }: { it: ElementItem; on: boolean; set: (v: boolean) => void }) {
   const states = (it.resources ?? []).map((r) => r);
   const loading = useAnyLoading(states);
+  // switching an element on starts loading its data (streamed resources fetch their index only)
+  useEffect(() => { if (on && !it.unavailable) for (const r of states) r.load(); }, [on]);   // eslint-disable-line react-hooks/exhaustive-deps
   const info = (): TipContent => ({ title: it.label, note: it.description, rows: [
     ["status", it.unavailable ?? (on ? "shown" : `off${it.size ? ` · ${it.size} to load` : ""}`)],
     ...(it.resources ?? []).filter((r) => r.state.status !== "idle").map((r) => [r.label, r.state.status === "loading" ? `loading ${Math.round((r.state.progress ?? 0) * 100)}%` : r.state.status === "absent" ? r.absentNote ?? "not available" : r.state.status === "error" ? `error: ${r.state.error}` : r.detail ?? "loaded"] as [string, string]),

@@ -71,8 +71,14 @@ export class Ticker {
   private subs: { f: (c: FrameContext) => void; order: number }[] = [];
   private raf = 0;
   private lastSeekGen = -1;
-  /** set when an external loop (e.g. react-three-fiber) calls step() itself */
+  /** set when an external loop (e.g. react-three-fiber) calls step() itself; use setExternal() */
   external = false;
+  /** hand the loop to an external driver (true) or take it back (false) */
+  setExternal(on: boolean) {
+    this.external = on;
+    if (on && this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
+    if (!on) this.start();
+  }
   constructor(readonly clock: Clock) {}
   subscribe(f: (c: FrameContext) => void, order = 0) {
     const s = { f, order };

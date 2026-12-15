@@ -11,6 +11,7 @@ export function Timeline({ lanes, span, className, style }: { lanes: Lane[]; /**
   useEffect(() => {
     const v = new TimelineView(clock, box.current!);
     if (span) v.span = span;
+    v.reveal();                     // start at the playhead (the app may have seeked before mounting)
     view.current = v;
     return () => { v.dispose(); view.current = null; };
   }, [clock]);

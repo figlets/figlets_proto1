@@ -13,6 +13,7 @@
     "@figlets/scene3d": "*",
     "@react-three/fiber": "*",
     "react": "*",
-    "three": "*"
+    "three": "*",
+    "@figlets/layout": "*"
   }
 }

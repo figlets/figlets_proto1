@@ -102,7 +102,7 @@ export class TimelineView {
   setLanes(lanes: Lane[]) { this.lanes = lanes.slice().sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); }
 
   /** Make sure the playhead is inside the detail window (re-centre only if it's outside). */
-  private reveal() {
+  reveal() {
     const t = this.clock.t;
     if (t < this.d0 || t > this.d0 + this.span) this.d0 = t - this.span * this.lead;
   }

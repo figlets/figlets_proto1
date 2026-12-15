@@ -11,6 +11,8 @@
     "@figlets/core": "*",
     "@react-three/fiber": "*",
     "react": "*",
-    "three": "*"
+    "three": "*",
+    "@figlets/audio": "*",
+    "@figlets/layout": "*"
   }
 }
