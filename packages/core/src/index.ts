@@ -1,2 +1,10 @@
-// @figlets/core: Shared time (clock), selection and settings stores with React hooks, and lazy data Resources (events, intervals, series, chunked series, multi-channel).
-export {};
+// @figlets/core: shared time (clock), selection and settings stores with React hooks, and lazy data
+// Resources (events, intervals, series, chunked series, multi-channel signals).
+export { Clock, Ticker, fmtTime, type FrameContext, type ClockListener } from "./clock";
+export { FigletsProvider, useClock, useTicker, useClockState, useTime, useClockFrame, useResource } from "./react";
+export { createStore, useStore, createSelection, type Store, type Selection } from "./store";
+export { Settings, useSettings, type SettingSpec } from "./settings";
+export {
+  Resource, Events, Intervals, Series, ChunkedSeries, ChunkedChannels, bisectLeft, bisectRight,
+  type LoadState, type LoadStatus,
+} from "./data/tracks";
