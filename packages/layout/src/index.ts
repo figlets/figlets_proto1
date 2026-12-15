@@ -3,6 +3,6 @@
 // this package loads theme.css; put class="fg-root" on the app's root for the base look.
 import "./theme.css";
 export { Panel, SplitPane, Tabs, StageWithOverlays, Card, InfoButton, SettingsButton, LoadingList, useDomTips, useResources } from "./components";
-export { ShowMore, createElements, useElement, setElement, type Elements, type ElementItem } from "./show-more";
+export { ShowMore, createElements, useElement, setElement, type Elements, type ElementItem, type QuickToggle } from "./show-more";
 export { tooltip, bindDomTips, renderTip, type TipContent, type TipAction } from "./tooltip";
 export { settingsPanel } from "./settings-panel";

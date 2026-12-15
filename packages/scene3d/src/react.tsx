@@ -71,12 +71,12 @@ function StageRoot({ audio, views, onStage, children }: { audio?: AudioBus; view
   const viewsRef = useRef(views); viewsRef.current = views;
 
   useEffect(() => {
-    const s = new Stage(gl, scene, camera as THREE.PerspectiveCamera, audio);
+    const s = new Stage(gl, scene, camera as THREE.PerspectiveCamera, audio, clock);
     const v0 = viewsRef.current?.[0];
     if (v0) s.setView(v0.pos, v0.target);
     setStage(s); onStageRef.current?.(s);
     return () => { s.dispose(); setStage(null); onStageRef.current?.(null); };
-  }, [gl, scene, camera, audio]);
+  }, [gl, scene, camera, audio, clock]);
 
   // the stage runs inside the shared clock's frame; r3f's loop steps the ticker
   const me = useRef({});

@@ -1,0 +1,13 @@
+{
+  "name": "amygdala-sleep",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "DANDI:000061 (Girardeau, Inema & Buzsáki 2017): a rat on a linear track and in its sleep box, with ripples, sleep states, LFP, a probe flythrough and Encore Science findings.",
+  "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview" },
+  "dependencies": {
+    "@figlets/core": "*", "@figlets/nwb": "*", "@figlets/derived-cache": "*", "@figlets/layout": "*",
+    "@figlets/timeline": "*", "@figlets/ephys": "*", "@figlets/scene3d": "*", "@figlets/audio": "*", "@figlets/apparatus": "*", "@figlets/about": "*",
+    "react": "*", "react-dom": "*"
+  }
+}

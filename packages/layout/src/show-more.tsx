@@ -17,6 +17,8 @@ export const createElements = (initial: Record<string, boolean>): Elements => cr
 export const useElement = (els: Elements, id: string) => useStore(els, (v) => !!v[id]);
 export const setElement = (els: Elements, id: string, on: boolean) => els.set((v) => ({ ...v, [id]: on }));
 
+/** a boolean setting offered as a quick toggle under an element */
+export type QuickToggle = { key: string; label: string; hint?: string };
 export type ElementItem = {
   id: string; label: string;
   /** what switching it on costs, e.g. "≈ 5 MB" or "streamed" */
@@ -29,7 +31,7 @@ export type ElementItem = {
   resources?: Resource[];
   /** its settings (⚙), and boolean settings to offer as quick toggles under the row while on */
   settings?: Settings<any>;
-  quick?: { key: string; label: string; hint?: string }[];
+  quick?: QuickToggle[] | (() => QuickToggle[]);
   /** a note under the row while on (e.g. what's missing and a button to fix it) */
   note?: ReactNode;
 };
@@ -63,7 +65,7 @@ function Row({ it, on, set }: { it: ElementItem; on: boolean; set: (v: boolean) 
         {it.settings ? <SettingsButton settings={it.settings} info={info} />
           : <button className="gear q" title="About this" onClick={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); tooltip.show("elements", r.left - 340, r.top - 8, info(), { onClose: () => {} }); }}>?</button>}
       </label>
-      {on && (it.quick?.length || it.note) ? <Sub it={it} /> : null}
+      {on && (it.quick || it.note) ? <Sub it={it} /> : null}
     </>
   );
 }
@@ -71,7 +73,7 @@ function Sub({ it }: { it: ElementItem }) {
   const v = it.settings ? useSettings(it.settings) : {};
   return (
     <div className="fg-el-sub show">
-      {it.quick?.map((q) => (
+      {(typeof it.quick === "function" ? it.quick() : it.quick)?.map((q) => (
         <label key={q.key} className="q" title={q.hint}><input type="checkbox" checked={!!v[q.key]} onChange={(e) => it.settings!.set(q.key, e.target.checked)} />{q.label}</label>
       ))}
       {it.note && <div className="note">{it.note}</div>}

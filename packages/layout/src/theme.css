@@ -58,9 +58,9 @@
 .fg-stagebox > .fg-stage { position: relative; flex: 1 1 auto; min-height: 0; }
 .fg-stagebox > .fg-stage > canvas { display: block; }
 .fg-stagebox .fg-ov { position: absolute; z-index: 10; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-.fg-stagebox .fg-ov > * { pointer-events: auto; }
+.fg-stagebox .fg-ov > * { pointer-events: auto; flex-shrink: 0; }
 .fg-stagebox .fg-ov.tl { top: 12px; left: 12px; width: 300px; max-width: calc(100% - 24px); }
-.fg-stagebox .fg-ov.tr { top: 12px; right: 12px; width: 240px; align-items: stretch; }
+.fg-stagebox .fg-ov.tr { top: 12px; right: 12px; width: 240px; align-items: stretch; max-height: calc(100% - 24px); overflow: auto; }
 .fg-stagebox .fg-ov.bl { bottom: 12px; left: 12px; }
 .fg-stagebox .fg-ov.br { bottom: 12px; right: 12px; }
 .fg-stagebox > .fg-dock { flex: 0 0 auto; background: rgba(10, 13, 19, 0.94); border-top: 1px solid var(--fg-line); padding-top: 6px; }

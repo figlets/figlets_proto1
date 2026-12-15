@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "dev:dashboard": "npm run dev -w examples/units-dashboard -- --port 5190",
-    "dev:auditory": "npm run dev -w examples/auditory-cortex -- --port 5191"
+    "dev:auditory": "npm run dev -w examples/auditory-cortex -- --port 5191",
+    "dev:amygdala": "npm run dev -w examples/amygdala-sleep -- --port 5192"
   },
   "dependencies": {
     "@react-three/fiber": "^9.8.2",

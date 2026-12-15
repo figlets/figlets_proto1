@@ -8,3 +8,4 @@ export {
   Resource, Events, Intervals, Series, ChunkedSeries, ChunkedChannels, bisectLeft, bisectRight,
   type LoadState, type LoadStatus,
 } from "./data/tracks";
+export { PALETTE, categoricalColor } from "./colors";

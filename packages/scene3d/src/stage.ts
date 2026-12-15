@@ -3,7 +3,7 @@
 // renderer, scene, camera and the render loop; <Scene3D> runs Stage.frame() inside the shared
 // clock's frame, so the 3D, the timeline and the plots all see the same time.
 import * as THREE from "three";
-import type { FrameContext, Resource } from "@figlets/core";
+import { Clock, type FrameContext, type Resource } from "@figlets/core";
 import { AudioBus } from "@figlets/audio";
 import { tooltip, type TipContent } from "@figlets/layout";
 import { NavControls } from "./nav";
@@ -91,6 +91,8 @@ export class Stage {
     readonly scene: THREE.Scene,
     readonly camera: THREE.PerspectiveCamera,
     readonly audio: AudioBus = new AudioBus(),
+    /** the shared clock (layers read and seek it) */
+    readonly clock: Clock = new Clock(),
   ) {
     const canvas = (this.canvas = gl.domElement);
     this.controls = new NavControls(camera, canvas, (ndc) => this.pickPoint(ndc));
@@ -124,6 +126,9 @@ export class Stage {
     this.markerLayer = document.createElement("div"); this.markerLayer.className = "fg-markers";
     document.body.appendChild(this.markerLayer);
   }
+
+  /** the WebGL renderer (alias of gl) */
+  get renderer() { return this.gl; }
 
   dispose() {
     this.ac.abort();
