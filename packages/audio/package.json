@@ -1,0 +1,15 @@
+{
+  "name": "@figlets/audio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sonification synced to the clock: a spatial audio bus with a mixer, event voices, grain synthesis; only what is visible sounds.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@figlets/core": "*",
+    "react": "*",
+    "three": "*"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "types": ["vite/client"],
+    "paths": {
+      "@figlets/core": ["./packages/core/src/index.ts"],
+      "@figlets/nwb": ["./packages/nwb/src/index.ts"],
+      "@figlets/derived-cache": ["./packages/derived-cache/src/index.ts"],
+      "@figlets/layout": ["./packages/layout/src/index.ts"],
+      "@figlets/timeline": ["./packages/timeline/src/index.ts"],
+      "@figlets/plots": ["./packages/plots/src/index.ts"],
+      "@figlets/scene3d": ["./packages/scene3d/src/index.ts"],
+      "@figlets/audio": ["./packages/audio/src/index.ts"],
+      "@figlets/ephys": ["./packages/ephys/src/index.ts"],
+      "@figlets/apparatus": ["./packages/apparatus/src/index.ts"],
+      "@figlets/about": ["./packages/about/src/index.ts"]
+    }
+  }
+}

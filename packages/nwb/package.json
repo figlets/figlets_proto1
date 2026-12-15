@@ -1,0 +1,14 @@
+{
+  "name": "@figlets/nwb",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Read NWB files on DANDI in the browser: remote HDF5 through h5wasm workers, the DANDI API, a session model, NWB-to-Resource mappers, signal filters.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@figlets/core": "*",
+    "h5wasm": "*"
+  }
+}

@@ -1,0 +1,8 @@
+node_modules
+dist
+.DS_Store
+*.log
+.venv
+__pycache__
+# per-example derived data written by tools (regenerate)
+examples/*/public/derived

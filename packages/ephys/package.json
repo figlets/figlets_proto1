@@ -1,0 +1,23 @@
+{
+  "name": "@figlets/ephys",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Extracellular ephys: units and time-sorted spikes from NWB, units table and panel, rasters, aligned spikes, brain atlas and probes, probe flythrough with spikes or voltage.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@figlets/audio": "*",
+    "@figlets/core": "*",
+    "@figlets/derived-cache": "*",
+    "@figlets/layout": "*",
+    "@figlets/nwb": "*",
+    "@figlets/plots": "*",
+    "@figlets/scene3d": "*",
+    "@figlets/timeline": "*",
+    "@react-three/fiber": "*",
+    "react": "*",
+    "three": "*"
+  }
+}

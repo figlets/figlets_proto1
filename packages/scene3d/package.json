@@ -1,0 +1,16 @@
+{
+  "name": "@figlets/scene3d",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "3D scenes with react-three-fiber: a stage with pan/orbit/zoom-to-pointer controls, camera views, hover info markers, video screens synced to the clock.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@figlets/core": "*",
+    "@react-three/fiber": "*",
+    "react": "*",
+    "three": "*"
+  }
+}

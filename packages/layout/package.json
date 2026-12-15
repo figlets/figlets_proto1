@@ -1,0 +1,14 @@
+{
+  "name": "@figlets/layout",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Layout primitives and theme: panels, split panes, tabs, docks, a full-screen stage with overlays, popovers, settings, opt-in elements.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@figlets/core": "*",
+    "react": "*"
+  }
+}

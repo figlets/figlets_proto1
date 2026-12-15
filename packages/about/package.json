@@ -1,0 +1,16 @@
+{
+  "name": "@figlets/about",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "'About this experiment' panels: structured sections, metadata from DANDI/NWB, and Encore Science's claims, outcomes and findings for a dataset.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@figlets/core": "*",
+    "@figlets/layout": "*",
+    "@figlets/nwb": "*",
+    "react": "*"
+  }
+}

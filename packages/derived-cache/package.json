@@ -1,0 +1,14 @@
+{
+  "name": "@figlets/derived-cache",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Client for the shared derived-data cache (derived-data.neurosift.app): read precomputed sets, upload with a personal key.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@figlets/core": "*",
+    "react": "*"
+  }
+}

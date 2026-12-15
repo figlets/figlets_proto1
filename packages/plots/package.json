@@ -1,0 +1,14 @@
+{
+  "name": "@figlets/plots",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Canvas 2D plots for scientific data: lines, event-aligned rasters and PSTHs, correlograms, histograms, scatter, heatmaps.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@figlets/core": "*",
+    "react": "*"
+  }
+}

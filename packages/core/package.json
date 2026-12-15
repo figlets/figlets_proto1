@@ -1,0 +1,13 @@
+{
+  "name": "@figlets/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared time (clock), selection and settings stores with React hooks, and lazy data Resources (events, intervals, series, chunked series, multi-channel).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "react": "*"
+  }
+}

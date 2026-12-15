@@ -1,0 +1,18 @@
+{
+  "name": "@figlets/apparatus",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Procedural 3D apparatus for behaving animals: rodent model, head-fixed rig with wheel/screen/spout, linear track with sleep box.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@figlets/audio": "*",
+    "@figlets/core": "*",
+    "@figlets/scene3d": "*",
+    "@react-three/fiber": "*",
+    "react": "*",
+    "three": "*"
+  }
+}
