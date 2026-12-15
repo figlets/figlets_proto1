@@ -1,0 +1,14 @@
+{
+  "name": "gallery",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Every figlets feature in its own live view, with the code that makes it: clock, data, layout, timeline, plots, 3D, sound, apparatus, ephys, NWB and About panels.",
+  "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview" },
+  "dependencies": {
+    "@figlets/core": "*", "@figlets/nwb": "*", "@figlets/derived-cache": "*", "@figlets/layout": "*",
+    "@figlets/timeline": "*", "@figlets/plots": "*", "@figlets/ephys": "*", "@figlets/scene3d": "*", "@figlets/audio": "*",
+    "@figlets/apparatus": "*", "@figlets/about": "*",
+    "react": "*", "react-dom": "*", "three": "*", "@react-three/fiber": "*"
+  }
+}

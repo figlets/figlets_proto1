@@ -7,7 +7,9 @@ import { join } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
 const site = join(root, "site");
-const examples = readdirSync(join(root, "examples")).filter((d) => existsSync(join(root, "examples", d, "package.json"))).sort();
+// the gallery first (it shows every feature), then the full examples
+const examples = readdirSync(join(root, "examples")).filter((d) => existsSync(join(root, "examples", d, "package.json")))
+  .sort((a, b) => (a === "gallery" ? -1 : b === "gallery" ? 1 : a.localeCompare(b)));
 
 rmSync(site, { recursive: true, force: true });
 mkdirSync(site, { recursive: true });
@@ -38,6 +40,9 @@ writeFileSync(join(site, "index.html"), `<!doctype html>
   a.card { display: block; padding: 14px 16px; margin-bottom: 10px; border: 1px solid #263040; border-radius: 10px; background: #0d1118; color: inherit; text-decoration: none; }
   a.card:hover { border-color: rgba(127,178,255,0.6); }
   a.card b { color: #7fb2ff; font-weight: 600; }
+  a.card.featured { border-color: rgba(127,178,255,0.45); background: #0f1622; padding: 18px 16px; }
+  a.card.featured b { font-size: 16px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #7f9ab8; font-weight: 600; margin: 22px 0 8px; }
   a.card span { display: block; color: #8a97a8; font-size: 13px; margin-top: 2px; }
   footer { color: #8a97a8; font-size: 12px; margin-top: 24px; }
 </style>
@@ -46,7 +51,7 @@ writeFileSync(join(site, "index.html"), `<!doctype html>
 <main>
   <h1>figlets examples</h1>
   <p class="lead">Interactive, synchronized views of neuroscience sessions, read straight from DANDI in your browser. Sound is off until you turn it on.</p>
-${cards.map((c) => `  <a class="card" href="./${c.name}/"><b>${esc(c.title)}</b><span>${esc(c.description)}</span></a>`).join("\n")}
+${cards.map((c, i) => `${c.name !== "gallery" && i === 1 ? "  <h2>Full examples</h2>\n" : ""}  <a class="card${c.name === "gallery" ? " featured" : ""}" href="./${c.name}/"><b>${esc(c.title)}</b><span>${esc(c.description)}</span></a>`).join("\n")}
   <footer>Built from the <code>examples/</code> directory of figlets.</footer>
 </main>
 </body>

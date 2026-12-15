@@ -34,13 +34,14 @@ Each is a Vite app in `examples/`, reading its data straight from DANDI. They ar
 
 | Example | Dataset | Shows |
 |---|---|---|
+| `gallery` | synthetic, plus small live reads from DANDI | every feature in its own view, with the code that makes it |
 | `units-dashboard` | DANDI:000232 (cross-modal selection task, ALM) | a 2D dashboard: trials, licks and raster on the timeline, units table, per-unit plots, population heatmap |
 | `auditory-cortex` | DANDI:000986 (passive tones, auditory cortex) | a head-fixed rig on a wheel; tones sound from the speaker; pupil, running, units |
 | `amygdala-sleep` | DANDI:000061 (Girardeau et al. 2017) | track and sleep box, phases, sleep states, ripples, LFP, hippocampal shanks flown in by ripple power, Encore findings |
 | `ibl-session` | DANDI:000409 (IBL Brain-Wide Map) | the IBL task on the rig, brain with probes and units, probe view with raw voltage, video, Units panel |
 
 ```
-npm run dev:dashboard    # or dev:auditory, dev:amygdala, dev:ibl
+npm run dev:gallery      # or dev:dashboard, dev:auditory, dev:amygdala, dev:ibl
 ```
 
 ## Tools

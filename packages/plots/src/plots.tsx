@@ -50,7 +50,7 @@ export function note(g: CanvasRenderingContext2D, text: string, h: number) {
 export function Bars({ values, height = 70, color = PLOT.color, marks = [], shade, left, right, empty = "no data" }: {
   values: ArrayLike<number> | null; height?: number; color?: string; marks?: number[]; shade?: [number, number]; left?: string; right?: string; empty?: string;
 }) {
-  return <CanvasPlot height={height} deps={[values, color, left, right]} draw={(g, w, h) => {
+  return <CanvasPlot height={height} deps={[values, color, left, right, marks.join(), shade?.join()]} draw={(g, w, h) => {
     if (!values || !values.length) { note(g, empty, h); return; }
     const n = values.length, bw = w / n; let mx = 1e-12; for (let i = 0; i < n; i++) mx = Math.max(mx, values[i]);
     if (shade) { g.fillStyle = "rgba(255,107,107,0.12)"; g.fillRect(shade[0] * w, 0, (shade[1] - shade[0]) * w, h); }
