@@ -46,6 +46,12 @@ export function App() {
     <div className="g-app">
       <nav className="g-nav">
         <div className="g-brand">figlets <span>gallery</span></div>
+        <div className="g-tag">Building blocks for interactive, synchronized views of neuroscience data, read straight from DANDI. Each view below shows one, with its code.</div>
+        <div className="g-group">
+          <div className="g-pkg">full examples</div>
+          {/* the gallery is the site's front page; each full example is in a subfolder beside it */}
+          {EXAMPLES.map(([dir, label]) => <a key={dir} href={`./${dir}/`} title="A complete app built from these pieces">{label} ↗</a>)}
+        </div>
         {GROUPS.map((g) => (
           <div key={g} className="g-group">
             <div className="g-pkg">@figlets/{g}</div>
@@ -54,10 +60,6 @@ export function App() {
             ))}
           </div>
         ))}
-        <div className="g-group">
-          <div className="g-pkg">full examples</div>
-          {EXAMPLES.map(([dir, label]) => <a key={dir} href={`../${dir}/`}>{label} ↗</a>)}
-        </div>
       </nav>
       <main className="g-main">
         <header className="g-head">

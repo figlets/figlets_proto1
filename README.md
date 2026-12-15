@@ -30,7 +30,7 @@ The packages grew out of [session-stage](https://vault1.magland.org/magland/sess
 | `@figlets/about` | "About this experiment" panels, DANDI/NWB metadata, links to Encore Science |
 
 ## Examples
-Each is a Vite app in `examples/`, reading its data straight from DANDI. They are deployed to **https://magland.github.io/figlets/** on every push to `main` (`.github/workflows/pages.yml`; `npm run build:site` builds the same site locally into `site/`).
+Each is a Vite app in `examples/`, reading its data straight from DANDI. They are deployed on every push to `main`: the gallery is the front page, **https://magland.github.io/figlets/**, and each full example is at `/figlets/<example>/` (`.github/workflows/pages.yml`; `npm run build:site` builds the same site locally into `site/`).
 
 | Example | Dataset | Shows |
 |---|---|---|

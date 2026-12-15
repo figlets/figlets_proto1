@@ -3,6 +3,7 @@
 .g-nav { overflow: auto; border-right: 1px solid var(--fg-line); padding: 14px 10px 24px; background: #090c11; }
 .g-brand { font-weight: 600; font-size: 16px; padding: 0 8px 10px; }
 .g-brand span { color: var(--fg-dim); font-weight: 400; }
+.g-tag { font-size: 11.5px; line-height: 1.45; color: var(--fg-dim); padding: 0 8px 4px; }
 .g-group { margin-top: 12px; }
 .g-pkg { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: #7f9ab8; padding: 0 8px 3px; }
 .g-nav a { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; color: var(--fg-text); text-decoration: none; font-size: 13px; }
