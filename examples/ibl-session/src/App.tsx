@@ -11,7 +11,7 @@ import { Scene3D, StageLayer, ViewButtons, VideoLayer, view, type Stage, type Ca
 import { AudioBus, SoundButton } from "@figlets/audio";
 import { HeadFixedRig, POS, type RigLayer } from "@figlets/apparatus";
 import { UnitView, UnitsTable, UnitDetails, makeEphysLanes, useUnitView, ProbeView, probeViewFrame, Spikes3D, BrainLayer, type AlignEvents, type ProbeViewLayer } from "@figlets/ephys";
-import { AboutButton, nwbAboutSections, encoreDataset, encoreAboutSections, type About } from "@figlets/about";
+import { AboutButton, nwbAboutSections, encoreDataset, encoreAboutSections, encoreLink, type About } from "@figlets/about";
 import { assetLinks } from "@figlets/nwb";
 import { UploadKeyLink } from "@figlets/derived-cache";
 import { IblSession, DANDISET, DEFAULT_SESSION, listSessions } from "./data";
@@ -228,7 +228,8 @@ function Header({ S }: { S: IblSession }) {
   const M = S.meta;
   const [links, setLinks] = useState<{ dandiset: string; neurosift: string } | null>(null);
   const [sessions, setSessions] = useState<{ id: string; label: string; detail?: string }[]>([]);
-  useEffect(() => { assetLinks(DANDISET, S.mainAsset.asset_id).then(setLinks); listSessions().then(setSessions); }, [S]);
+  const [encore, setEncore] = useState<{ label: string; href: string } | null>(null);
+  useEffect(() => { assetLinks(DANDISET, S.mainAsset.asset_id).then(setLinks); listSessions().then(setSessions); encoreDataset("dandi", DANDISET).then((r) => setEncore(encoreLink(r)), () => {}); }, [S]);
   useEffect(() => { document.title = `sub-${M.subject} · IBL session`; }, [M]);
   const about = useMemo(() => buildAbout(S), [S]);
   return (
@@ -242,12 +243,13 @@ function Header({ S }: { S: IblSession }) {
       <AboutButton about={about} />
       {links && <a href={links.dandiset} target="_blank" rel="noopener">DANDI</a>}
       {links && <a href={links.neurosift} target="_blank" rel="noopener">Neurosift</a>}
+      {encore && <a href={encore.href} target="_blank" rel="noopener" title="Encore Science's tests of the paper's claims on this dataset">{encore.label}</a>}
       <span style={{ fontSize: 11 }}><UploadKeyLink onSaved={() => S.ephys.retryDerived()} /></span>
     </div>
   );
 }
 
-/** the task and this view (ours), then what Encore Science found, then the dataset and session metadata */
+/** the task and this view (ours), then a link to Encore Science, then the dataset and session metadata */
 async function buildAbout(S: IblSession): Promise<About> {
   await S.trials.load();
   const M = S.meta;

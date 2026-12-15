@@ -9,6 +9,7 @@ const RELATION: Record<string, string> = {
   IsCitedBy: "cites it", Cites: "cited", IsDerivedFrom: "derived from", IsReferencedBy: "references it", References: "referenced",
 };
 const fmtSeconds = (s: number) => `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+const isRef = (x: string) => /^(https?:\/\/|doi:|10\.\d{4,}\/)/i.test(x.trim());
 const doiUrl = (x: string) => (x.startsWith("http") ? x : x.startsWith("doi:") ? `https://doi.org/${x.slice(4)}` : `https://doi.org/${x}`);
 
 /** "This session", "The dataset", "Papers and resources" and "Cite" sections. */
@@ -30,7 +31,8 @@ export async function nwbAboutSections(s: NwbSession): Promise<AboutSection[]> {
     out.push({ heading: `The dataset: DANDI:${s.dandiset}`, text: [info.name, ...info.description.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean)], tags: info.keywords });
     const links = [
       ...info.related.map((r) => ({ label: r.name, href: r.url, note: RELATION[r.relation] ?? r.relation })),
-      ...M.relatedPublications.filter((p) => !info.related.some((r) => r.url.includes(p.replace(/^doi:/, "")))).map((p) => ({ label: p, href: doiUrl(p), note: "related publication (from the NWB file)" })),
+      // only DOIs and URLs become links (some files store a citation in this field instead)
+      ...M.relatedPublications.filter((p) => isRef(p) && !info.related.some((r) => r.url.includes(p.replace(/^doi:/, "")))).map((p) => ({ label: p, href: doiUrl(p), note: "related publication (from the NWB file)" })),
       { label: `DANDI:${s.dandiset} on the DANDI Archive`, href: info.url },
     ];
     out.push({ heading: "Papers and resources", links });

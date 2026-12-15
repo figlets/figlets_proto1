@@ -113,12 +113,12 @@ events a unit's spikes can be aligned to (stimulus, movement, reward, ripples…
 
 ## 9. About this experiment
 
-`<AboutButton about={buildAbout(S)}>`: your sections first, then Encore, then the metadata:
+`<AboutButton about={buildAbout(S)}>`: your sections first, then a link to Encore, then the metadata:
 
 1. **The experiment**: the question, the task, the recording, in plain words, with numbers from this
    session where they're loaded.
 2. **What you see and hear**: one row per thing on screen, including keys.
-3. `encoreAboutSections(await encoreDataset("dandi", id))`: claims tested and findings about the data.
+3. `encoreAboutSections(await encoreDataset("dandi", id))`: a pointer to Encore Science's record, where it exists (its claims, outcomes and findings stay on encorescience.org; don't copy them). `encoreLink(rec)` gives the same link for a header.
 4. `dataNotes([...])`: what was **corrected** (ms → s), **assumed** (probe layout), **inferred**
    (which shank is in the hippocampus, from ripple power), **not shown** (and why), **read** (how a
    column was interpreted).

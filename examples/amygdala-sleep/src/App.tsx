@@ -1,7 +1,7 @@
 // DANDI:000061 (Girardeau, Inema & Buzsáki 2017): a rat on a linear track and in its sleep box
 // through the day's phases. Rewards, air puffs and hippocampal ripples sound where they happen;
 // sleep states, ripples, LFP and spikes are on the timeline; a probe view flies the hippocampal
-// shanks' LFP in; "About this experiment" includes what Encore Science found on these data.
+// shanks' LFP in; the header and "About this experiment" link to Encore Science's record of these data.
 import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import { useClock, useTime, useResource, useSettings, Settings, fmtTime, categoricalColor } from "@figlets/core";
@@ -11,7 +11,7 @@ import { Scene3D, ViewButtons, view, type Stage, type CameraView } from "@figlet
 import { AudioBus, SoundButton } from "@figlets/audio";
 import { LinearTrack, type TrackDriver, type Whereabouts } from "@figlets/apparatus";
 import { UnitView, UnitsTable, UnitDetails, makeEphysLanes, useUnitView, ProbeView, probeViewFrame, type AlignEvents, type ProbeViewLayer } from "@figlets/ephys";
-import { AboutButton, nwbAboutSections, encoreDataset, encoreAboutSections, dataNotes, type About, type AboutSection } from "@figlets/about";
+import { AboutButton, nwbAboutSections, encoreDataset, encoreAboutSections, encoreLink, dataNotes, type About, type AboutSection } from "@figlets/about";
 import { assetLinks, bandpass } from "@figlets/nwb";
 import { UploadKeyLink } from "@figlets/derived-cache";
 import { SleepSession, DANDISET, DEFAULT_SESSION, listSessions, REGIONS } from "./data";
@@ -306,7 +306,8 @@ function Header({ S }: { S: SleepSession }) {
   const M = S.meta;
   const [links, setLinks] = useState<{ dandiset: string; neurosift: string } | null>(null);
   const [sessions, setSessions] = useState<{ id: string; label: string; detail?: string }[]>([]);
-  useEffect(() => { assetLinks(DANDISET, S.mainAsset.asset_id).then(setLinks); listSessions().then(setSessions); }, [S]);
+  const [encore, setEncore] = useState<{ label: string; href: string } | null>(null);
+  useEffect(() => { assetLinks(DANDISET, S.mainAsset.asset_id).then(setLinks); listSessions().then(setSessions); encoreDataset("dandi", DANDISET).then((r) => setEncore(encoreLink(r)), () => {}); }, [S]);
   useEffect(() => { document.title = `${sessionId} · amygdala and sleep`; }, []);
   const about = useMemo(() => buildAbout(S), [S]);
   return (
@@ -320,12 +321,13 @@ function Header({ S }: { S: SleepSession }) {
       <AboutButton about={about} />
       {links && <a href={links.dandiset} target="_blank" rel="noopener">DANDI</a>}
       {links && <a href={links.neurosift} target="_blank" rel="noopener">Neurosift</a>}
+      {encore && <a href={encore.href} target="_blank" rel="noopener" title="Encore Science's tests of the paper's claims on this dataset">{encore.label}</a>}
       <span style={{ fontSize: 11 }}><UploadKeyLink onSaved={() => S.ephys.retryDerived()} /></span>
     </div>
   );
 }
 
-/** Ours (the experiment, what you see and hear, notes about the data), then Encore Science, then the metadata. */
+/** Ours (the experiment, what you see and hear, notes about the data), then a link to Encore Science, then the metadata. */
 async function buildAbout(S: SleepSession): Promise<About> {
   await S.epochs.load();
   const [encore, meta] = await Promise.all([encoreDataset("dandi", S.dandiset).catch(() => null), nwbAboutSections(S)]);

@@ -171,4 +171,4 @@ The driver may be a new object each render (it's read through a ref).
 | `About`, `AboutSection` | `{heading, text, rows, links, tags, items: [{mark, markColor, text, detail}], more, small}` |
 | `dataNotes([[kind, text]])` | "Notes about this data": `corrected`, `assumed`, `inferred`, `notShown`, `read` |
 | `nwbAboutSections(session)` | this session, the dataset, papers and resources, cite |
-| `encoreDataset(archive, id)` + `encoreAboutSections(rec)` | what Encore Science found testing the paper's claims (`null` → no sections) |
+| `encoreDataset(archive, id)` + `encoreAboutSections(rec)` / `encoreLink(rec)` | whether Encore Science has a record for the dataset, and a short section or a `{label, href}` linking to it. Encore's content isn't copied: link to it. `null` → nothing |

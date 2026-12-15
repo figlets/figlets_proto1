@@ -1,11 +1,11 @@
 // "About this experiment": a panel of sections. The app writes its own first (the experiment in
 // plain words, what you see and hear, notes about the data: what was corrected, assumed, inferred
-// or left out), then adds what Encore Science found when it tested the paper's claims on the data,
+// or left out), then a link to Encore Science's record of the dataset (its content isn't copied),
 // then the dataset's and session's metadata. AboutButton opens it (also key A).
 import { useMemo, useState } from "react";
 import { AboutButton, AboutPanel, dataNotes, encoreDataset, encoreAboutSections, type About } from "@figlets/about";
 
-export const meta = { title: "About this experiment", pkg: "about", live: true, blurb: "Open the panel: example sections of each kind, then Encore Science's record for DANDI:000061 (read live from its public registry: the claims tested and what was found about the data)." };
+export const meta = { title: "About this experiment", pkg: "about", live: true, blurb: "Open the panel: example sections of each kind, then a link to Encore Science's record for DANDI:000061 (shown only when Encore has one; checked live in its public registry)." };
 
 async function build(): Promise<About> {
   const encore = await encoreDataset("dandi", "000061").catch(() => null);

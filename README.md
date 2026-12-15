@@ -27,7 +27,7 @@ The packages grew out of [session-stage](https://vault1.magland.org/magland/sess
 | `@figlets/audio` | spatial audio bus, mixer, event voices, grains |
 | `@figlets/ephys` | units and spikes, units table/panel, brain atlas and probes, probe flythrough |
 | `@figlets/apparatus` | rodent, head-fixed rig, linear track |
-| `@figlets/about` | "About this experiment" panels, DANDI/NWB metadata, Encore Science records |
+| `@figlets/about` | "About this experiment" panels, DANDI/NWB metadata, links to Encore Science |
 
 ## Examples
 Each is a Vite app in `examples/`, reading its data straight from DANDI. They are deployed to **https://magland.github.io/figlets/** on every push to `main` (`.github/workflows/pages.yml`; `npm run build:site` builds the same site locally into `site/`).
@@ -37,7 +37,7 @@ Each is a Vite app in `examples/`, reading its data straight from DANDI. They ar
 | `gallery` | synthetic, plus small live reads from DANDI | every feature in its own view, with the code that makes it |
 | `units-dashboard` | DANDI:000232 (cross-modal selection task, ALM) | a 2D dashboard: trials, licks and raster on the timeline, units table, per-unit plots, population heatmap |
 | `auditory-cortex` | DANDI:000986 (passive tones, auditory cortex) | a head-fixed rig on a wheel; tones sound from the speaker; pupil, running, units |
-| `amygdala-sleep` | DANDI:000061 (Girardeau et al. 2017) | track and sleep box, phases, sleep states, ripples, LFP, hippocampal shanks flown in by ripple power, Encore findings |
+| `amygdala-sleep` | DANDI:000061 (Girardeau et al. 2017) | track and sleep box, phases, sleep states, ripples, LFP, hippocampal shanks flown in by ripple power, a link to Encore Science |
 | `ibl-session` | DANDI:000409 (IBL Brain-Wide Map) | the IBL task on the rig, brain with probes and units, probe view with raw voltage, video, Units panel |
 
 ```

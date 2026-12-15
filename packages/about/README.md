@@ -8,7 +8,7 @@
 AboutSection / About         text, rows, links, tags, marked items with details
 dataNotes([[kind, text]])    "Notes about this data": corrected / assumed / inferred / not shown / read
 nwbAboutSections(session)    "This session", "The dataset", "Papers and resources", "Cite" (DANDI + NWB metadata)
-encoreDataset / encoreAboutSections   what Encore Science found when it tested the paper's claims on the data
+encoreDataset / encoreLink / encoreAboutSections   a link to Encore Science's record for the dataset (nothing copied)
 ```
 
 ## Use
