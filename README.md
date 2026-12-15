@@ -4,7 +4,9 @@ Building blocks for interactive, synchronized visualizations of scientific exper
 
 An app shows, for example, an animal's behaviour in 3D, its neurons' spikes on a timeline, and plots that follow the playhead, with sound and a description of the experiment. figlets provides the widgets and utilities for such apps as small React packages. An app, often written by an AI agent asked to visualize a dataset, composes them with its own code and layout.
 
-Work in progress: packages are being ported from [session-stage](https://vault1.magland.org/magland/session-stage) and redesigned to be modular.
+The packages grew out of [session-stage](https://vault1.magland.org/magland/session-stage), rebuilt as small React packages.
+
+**Building an app?** Read [docs/recipes.md](docs/recipes.md) (the steps, in order) and [docs/catalog.md](docs/catalog.md) (every widget and utility, with props), then copy the example closest to your dataset.
 
 ## Principles
 - **One shared clock and selection.** A `<FigletsProvider>` holds the session time and selections. Widgets subscribe through hooks. Fast-changing time is read inside animation loops, not through React state.
@@ -26,6 +28,23 @@ Work in progress: packages are being ported from [session-stage](https://vault1.
 | `@figlets/ephys` | units and spikes, units table/panel, brain atlas and probes, probe flythrough |
 | `@figlets/apparatus` | rodent, head-fixed rig, linear track |
 | `@figlets/about` | "About this experiment" panels, DANDI/NWB metadata, Encore Science records |
+
+## Examples
+Each is a Vite app in `examples/`, reading its data straight from DANDI.
+
+| Example | Dataset | Shows |
+|---|---|---|
+| `units-dashboard` | DANDI:000232 (cross-modal selection task, ALM) | a 2D dashboard: trials, licks and raster on the timeline, units table, per-unit plots, population heatmap |
+| `auditory-cortex` | DANDI:000986 (passive tones, auditory cortex) | a head-fixed rig on a wheel; tones sound from the speaker; pupil, running, units |
+| `amygdala-sleep` | DANDI:000061 (Girardeau et al. 2017) | track and sleep box, phases, sleep states, ripples, LFP, hippocampal shanks flown in by ripple power, Encore findings |
+| `ibl-session` | DANDI:000409 (IBL Brain-Wide Map) | the IBL task on the rig, brain with probes and units, probe view with raw voltage, video, Units panel |
+
+```
+npm run dev:dashboard    # or dev:auditory, dev:amygdala, dev:ibl
+```
+
+## Tools
+`tools/nwb_tree.py` prints a remote NWB file's structure (metadata only): start here with a new dataset. `tools/survey_sessions.py` is a template for checking every session of a dataset. `tools/build_atlas.py` builds the Allen atlas assets the brain view loads. Install with `pip install -r tools/requirements.txt`.
 
 ## Develop
 ```

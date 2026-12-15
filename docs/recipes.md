@@ -1,0 +1,141 @@
+# figlets recipes
+
+How to build an app for a new dataset, in the order that saves iterations. Each step points at an
+example that does it. See `catalog.md` for every widget's props.
+
+## 1. Look at the data before writing code
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
+.venv/bin/python tools/nwb_tree.py 000061 '*Rat08-20130711*'
+```
+
+`nwb_tree.py` prints the file's groups, datasets (shape, dtype, chunks), neurodata types and how each
+TimeSeries is sampled, reading metadata only. Note:
+
+- the tables (trials, epochs, states) and their columns; which columns have no description;
+- event timestamps, AnnotationSeries, long TimeSeries (stream them), ElectricalSeries (LFP);
+- the units table: spike times, electrode group references, location, quality columns;
+- the electrodes table: positions (`rel_x`, `rel_y`, coordinates) or none;
+- anything odd: times in milliseconds, placeholder locations ("unknown"), video timestamps that don't match.
+
+Then check a few sessions, not just one: sessions differ (missing tables, one or three probes, no
+video). `tools/survey_sessions.py` is a template for surveying all of them.
+
+## 2. Scaffold the example
+
+Copy an example's `package.json`, `vite.config.ts`, `index.html` and `src/main.tsx` (e.g. from
+`examples/auditory-cortex`), rename it, list the `@figlets/*` packages it uses, and add a
+`dev:<name>` script to the root `package.json`. Then `npm install` at the root.
+
+## 3. `data.ts`: where things are
+
+One class per session, extending `NwbSession`, with one lazy Resource per stream. Nothing loads
+until something asks for it. See `examples/amygdala-sleep/src/data.ts`.
+
+```ts
+export class Session extends NwbSession {
+  constructor(id: string) {
+    super(id, {
+      dandiset: "000061",
+      glob: (id) => `*ses-${id}_*`,
+      assets: { main: (p) => p.endsWith(".nwb") },
+      duration: async (s) => (await endOfIntervals(s.h5, "intervals/trials")) ?? 0,
+    });
+  }
+  private h = () => this.h5;
+  trials = nwbIntervals("trials", "Trials", this.h, "intervals/trials", { columns: ["choice"], map: (r) => ({ choice: strs(r.choice) }) });
+  licks = nwbEvents("licks", "Licks", this.h, "processing/behavior/licks/timestamps");
+  running = nwbChunkedSeries("running", "Running speed", this.h, "processing/behavior/running_speed", { chunk: 120_000 });
+}
+```
+
+- Fix stored errors here and say so later in the About notes (e.g. `timeScale` for a table in ms).
+- Derived events (ripple peaks, one event type out of a trials column) are `new Events(id, label, async () => …)`.
+- Ephys: an `EphysSchema` (columns, spike sets, a `layout` for site positions the file lacks with a
+  `layoutNote`), then `this.ephys = new EphysData(this, SCHEMA)`. Set `computeWithoutKey` only when
+  spikes are small enough to sort in the browser (well under ~10 M).
+
+## 4. `App.tsx`: open, then lay out
+
+Open the session, set the clock's range, seek to where the action starts, then render. All examples
+do this the same way:
+
+```tsx
+useEffect(() => { S.open().then(async () => {
+  clock.setRange(0, S.meta.duration);
+  await S.trials.load();
+  clock.seek(S.trials.length ? S.trials.start[0] - 0.5 : 0);
+  setOpen("ready");
+}, (e) => setOpen(String(e?.message ?? e))); }, [S]);
+```
+
+Layout: a header card (session picker, About, DANDI/Neurosift links), then `SplitPane`s of `Panel`s.
+A 3D app puts `<StageWithOverlays stage={<Scene3D>…}>` on the left with the timeline under it, and
+units on the right (`examples/auditory-cortex/src/App.tsx`). A 2D app needs no stage
+(`examples/units-dashboard`).
+
+Optional or heavy parts go in `<ShowMore>` with their size; mount the widget only when its element is
+on (`useElement`). Show what is loading with `<LoadingList>`.
+
+## 5. The timeline
+
+Build the lanes in one function returning `Lane[]` (memoized on what's switched on):
+`intervalsLane` for tables, `eventsLane` for events, `chunkedSeriesLane` for long signals,
+`channelsLane` for LFP, `makeEphysLanes` for the raster. Give each a `description` (what it is, and
+what is assumed). Add a `tooltip` for the value at a time. For task pictures (trials with side,
+contrast and outcome) write a custom `Lane` (`examples/ibl-session/src/lanes.ts`).
+
+## 6. The scene
+
+Inside `<Scene3D audio={bus} views={VIEWS}>`:
+
+- An apparatus with a driver: `<HeadFixedRig driver hide>` or `<LinearTrack driver>`. The driver maps
+  session time to the scene: `wheelVelocity: (t) => running.value(t) / R`, `events(t0, t1, fx)` to
+  play cues and rewards where they happen, `tips` for what each part is. Chunked signals need
+  `prepare: (f) => series.want(f.t - 2, f.t + 3)`.
+- Your own objects as r3f JSX; animate them with `useClockFrame`; give them info with `useHoverInfo`.
+- Ephys: `<Brain>` and `<Spikes3D>` (needs channel coordinates), `<ProbeView>` (needs site positions).
+
+When data isn't measured but is drawn anyway (a position inferred from laps), draw it fainter and say
+so in its info.
+
+## 7. Sound
+
+One `AudioBus` per page. Register its channels with labels at startup, pass the bus to `<Scene3D>`,
+and put `<SoundButton bus channels>` in `<Transport>`. Sound stays off until the person turns it on.
+Transpose what isn't audible (tones of 2–32 kHz played three octaves down) and say so.
+
+## 8. Units
+
+`UnitView` + `<UnitsTable>` + `<UnitDetails alignTo>`, as in every example. `alignTo` lists the
+events a unit's spikes can be aligned to (stimulus, movement, reward, ripples…).
+
+## 9. About this experiment
+
+`<AboutButton about={buildAbout(S)}>`: your sections first, then Encore, then the metadata:
+
+1. **The experiment**: the question, the task, the recording, in plain words, with numbers from this
+   session where they're loaded.
+2. **What you see and hear**: one row per thing on screen, including keys.
+3. `encoreAboutSections(await encoreDataset("dandi", id))`: claims tested and findings about the data.
+4. `dataNotes([...])`: what was **corrected** (ms → s), **assumed** (probe layout), **inferred**
+   (which shank is in the hippocampus, from ripple power), **not shown** (and why), **read** (how a
+   column was interpreted).
+5. `...await nwbAboutSections(S)`.
+
+## 10. Check it in the browser
+
+- `npm run typecheck` and `npm test` at the root.
+- `npm run dev -w examples/<name> -- --port 5190`, open it, and check: the session opens; the clock
+  plays and the timeline follows; each Show more element loads; hover info is right; About reads well.
+- Keep checks light: avoid switching on large downloads (raw voltage, big spike sets) unless needed.
+
+Pitfalls seen while building the examples:
+
+- After hot reloads a page can be left half-updated (e.g. a session object recreated but not
+  opened). Reload or open a fresh tab before believing an error.
+- A browser tab that isn't visible gets no animation frames. The clock, the timeline and the 3D
+  scene then don't advance. Check data states with the console (`window.fg`) instead of screenshots.
+- The first open of a file is slow while the h5wasm workers start.
+- Overlays cover the scene in a small window: frame views for the stage's real size.
