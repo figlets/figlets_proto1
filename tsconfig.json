@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.base.json",
-  "include": ["packages/*/src", "examples/*/src", "vite.aliases.ts", "vitest.config.ts"]
+  "include": ["packages/*/src", "examples/*/src"]
 }
