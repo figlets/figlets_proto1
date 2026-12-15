@@ -1,2 +1,5 @@
-// @figlets/plots: Canvas 2D plots for scientific data: lines, event-aligned rasters and PSTHs, correlograms, histograms, scatter, heatmaps.
-export {};
+// @figlets/plots: canvas 2D plots for scientific data that take plain arrays: bars/histograms, time
+// plots with a live playhead, event-aligned rasters + PSTHs, correlograms, scatter, heatmaps; plus
+// the statistics behind them and <CanvasPlot> for custom drawings.
+export { CanvasPlot, Bars, Correlogram, EventAligned, TimePlot, Histogram, Scatter, Heatmap, label, note, PLOT, type Draw } from "./plots";
+export { correlogram, isiViolationFraction, psth, alignedRows, histogram, quantileRange } from "./stats";

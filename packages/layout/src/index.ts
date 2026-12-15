@@ -1,2 +1,8 @@
-// @figlets/layout: Layout primitives and theme: panels, split panes, tabs, docks, a full-screen stage with overlays, popovers, settings, opt-in elements.
-export {};
+// @figlets/layout: theme and layout primitives (panels, split panes, tabs, a stage with overlays and a
+// dock, cards), info and settings buttons, a loading list, and "Show more" opt-in elements. Importing
+// this package loads theme.css; put class="fg-root" on the app's root for the base look.
+import "./theme.css";
+export { Panel, SplitPane, Tabs, StageWithOverlays, Card, InfoButton, SettingsButton, LoadingList, useDomTips, useResources } from "./components";
+export { ShowMore, createElements, useElement, setElement, type Elements, type ElementItem } from "./show-more";
+export { tooltip, bindDomTips, renderTip, type TipContent, type TipAction } from "./tooltip";
+export { settingsPanel } from "./settings-panel";
