@@ -1,0 +1,13 @@
+{
+  "name": "ibl-session",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "An IBL Brain-Wide Map session (DANDI:000409): the rig and task, the brain with probes and units, the probe view with raw voltage, video, and the Units panel.",
+  "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview" },
+  "dependencies": {
+    "@figlets/core": "*", "@figlets/nwb": "*", "@figlets/derived-cache": "*", "@figlets/layout": "*",
+    "@figlets/timeline": "*", "@figlets/ephys": "*", "@figlets/scene3d": "*", "@figlets/audio": "*", "@figlets/apparatus": "*", "@figlets/about": "*",
+    "react": "*", "react-dom": "*"
+  }
+}

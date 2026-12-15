@@ -68,6 +68,8 @@ export class BrainLayer implements Layer {
   /** set each frame by the spikes layer (cleared after use, so glow fades when spikes are hidden) */
   glowTargets = new Map<string, number>();
   spikeInfo: SpikeInfo | null = null;
+  /** hidden without losing its state */
+  visible = true;
   /** set by the app: extra buttons in a probe's info */
   probeActions: (probe: string) => TipAction[] = () => [];
 

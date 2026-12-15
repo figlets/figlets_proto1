@@ -6,3 +6,6 @@ dist
 __pycache__
 # per-example derived data written by tools (regenerate)
 examples/*/public/derived
+
+# derived per-session data served locally (?derived=local); regenerate, never commit
+examples/*/public/derived

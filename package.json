@@ -14,7 +14,8 @@
     "test:watch": "vitest",
     "dev:dashboard": "npm run dev -w examples/units-dashboard -- --port 5190",
     "dev:auditory": "npm run dev -w examples/auditory-cortex -- --port 5191",
-    "dev:amygdala": "npm run dev -w examples/amygdala-sleep -- --port 5192"
+    "dev:amygdala": "npm run dev -w examples/amygdala-sleep -- --port 5192",
+    "dev:ibl": "npm run dev -w examples/ibl-session -- --port 5193"
   },
   "dependencies": {
     "@react-three/fiber": "^9.8.2",

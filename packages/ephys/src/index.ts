@@ -11,7 +11,7 @@ export { UnitView, unitColor, type SortKey } from "./unit-view";
 export { makeEphysLanes } from "./ephys-lanes";
 export { UnitsTable, UnitDetails, useUnitView, spikeTrain, useSpikeTrain, type AlignEvents } from "./units-ui";
 // 3D (inside <Scene3D>)
-export { ProbeView, probeViewFrame, type ProbeViewProps } from "./scene";
+export { ProbeView, probeViewFrame, Brain, Spikes3D, type ProbeViewProps } from "./scene";
 export { ProbeViewLayer, FLY_POS } from "./flythrough/probe-view";
 export { RawProbeSource, rawApSpec, type SignalSpec, type RawChannel } from "./flythrough/raw-source";
 export { BrainLayer, BRAIN_CENTER, type BrainPlacement } from "./brain";

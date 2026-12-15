@@ -1,4 +1,6 @@
 // Ephys in the 3D scene, as r3f components inside <Scene3D>:
+//   <Brain>       the probes placed in the Allen atlas (enlarged), with the regions they pass through
+//   <Spikes3D>    every shown unit in the brain, flashing (and clicking, spatially) as it spikes
 //   <ProbeView>   chosen probes stood upright, spikes and/or a signal (raw voltage, LFP) flying in
 // The layer is built once; callbacks are read through a ref, so they may change every render.
 import { useEffect, useMemo, useRef } from "react";
@@ -7,6 +9,10 @@ import { StageLayer, type CameraView } from "@figlets/scene3d";
 import type { EphysData } from "./ephys-data";
 import type { UnitView } from "./unit-view";
 import { ProbeViewLayer } from "./flythrough/probe-view";
+import { BrainLayer, type BrainPlacement } from "./brain";
+import { SpikesLayer } from "./spikes-layer";
+import type { Unit } from "./ephys";
+import type { TipAction } from "@figlets/layout";
 import { rawApSpec, type SignalSpec } from "./flythrough/raw-source";
 
 export type ProbeViewProps = {
@@ -61,4 +67,31 @@ export function probeViewFrame(pv: ProbeViewLayer): CameraView {
     target: c.clone().add(new THREE.Vector3(-1 * k, 0, -9 * k * Math.min(1, Math.max(0.4, pv.shankLength / 23)))),
     label: "Probe view",
   };
+}
+
+/**
+ * The probes in the Allen atlas (needs channel coordinates). `atlasBase` is where the atlas meshes
+ * are served (tools/build_atlas.py; default "./atlas"). Its regionColor colours units by region.
+ */
+export function Brain({ ephys, atlasBase = "./atlas", placement, visible, probeActions, onLayer }: {
+  ephys: EphysData; atlasBase?: string; placement?: BrainPlacement; visible?: boolean;
+  probeActions?: (probe: string) => TipAction[]; onLayer?: (b: BrainLayer | null) => void;
+}) {
+  const acts = useRef(probeActions); acts.current = probeActions;
+  const layer = useMemo(() => { const b = new BrainLayer(ephys.probes, atlasBase, placement ?? {}); b.probeActions = (p) => acts.current?.(p) ?? []; return b; }, [ephys, atlasBase]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { layer.visible = visible !== false; }, [layer, visible]);
+  useEffect(() => { onLayer?.(layer); return () => onLayer?.(null); }, [layer]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return <StageLayer layer={layer} />;
+}
+
+/** Every shown unit at its place in the brain, flashing and clicking as it spikes. */
+export function Spikes3D({ ephys, view, brain, visible, unitActions, onLayer }: {
+  ephys: EphysData; view: UnitView; brain: BrainLayer; visible?: boolean;
+  unitActions?: (u: Unit) => TipAction[]; onLayer?: (s: SpikesLayer | null) => void;
+}) {
+  const acts = useRef(unitActions); acts.current = unitActions;
+  const layer = useMemo(() => { const s = new SpikesLayer(brain, ephys.units, ephys.spikes, view); s.unitActions = (u) => acts.current?.(u) ?? []; return s; }, [ephys, view, brain]);
+  useEffect(() => { layer.visible = visible !== false; }, [layer, visible]);
+  useEffect(() => { onLayer?.(layer); return () => onLayer?.(null); }, [layer]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return <StageLayer layer={layer} />;
 }
