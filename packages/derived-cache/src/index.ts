@@ -1,2 +1,6 @@
-// @figlets/derived-cache: Client for the shared derived-data cache (derived-data.neurosift.app): read precomputed sets, upload with a personal key.
-export {};
+// @figlets/derived-cache: the shared derived-data cache (https://derived-data.neurosift.app).
+// Precomputed sets (e.g. spike times sorted by time) are read from a public bucket; a person with an
+// upload key can compute a missing set once and share it for everyone.
+export { cache, UploadTask, setPrefix, getStoredUploadKey, setStoredUploadKey, type KeyInfo } from "./cache";
+export { DerivedCacheClient, DEFAULT_PUBLIC_URL, DEFAULT_API_URL, type FileInput } from "./derived-cache-client";
+export { useUploadKey, UploadKeyLink } from "./upload-key";
