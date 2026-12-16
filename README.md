@@ -2,17 +2,19 @@
 
 Building blocks for interactive, synchronized visualizations of scientific experiments and datasets.
 
-An app shows, for example, an animal's behaviour in 3D, its neurons' spikes on a timeline, and plots that follow the playhead, with sound and a description of the experiment. figlets provides the widgets and utilities for such apps as small React packages. An app, often written by an AI agent asked to visualize a dataset, composes them with its own code and layout.
+A recording session is more than its numbers. It's an animal doing a task, a stimulus on a screen, a wheel turning, neurons firing in particular places in the brain, all at once. figlets is for apps that let you watch and hear a session as it happened, then dig into it: the behaviour in 3D, the spikes on a timeline, the probes in the brain, plots that follow the playhead, sound, and a plain description of the experiment. Beyond one session, the same pieces summarise every session of a study and link the overview back to the sessions behind it.
 
-The packages grew out of [session-stage](https://vault1.magland.org/magland/session-stage), rebuilt as small React packages.
+figlets isn't one app with a configuration file. It's a set of small React packages, widgets and utilities, that an app composes with its own code and layout. Often an AI agent asked to visualize a dataset writes the app. The packages are made to be picked up without much context: each does one thing, takes plain data, and is described with its props in the catalog. What belongs to one dataset (where things are in the file, what a column means, what a task's conditions are) lives in the app, in a few short files, not in the library.
+
+A few ideas run through it:
+
+- **Everything plays on one clock.** A session has one time, and every view shows it: seek in the timeline and the 3D scene, the video, the rasters and the plots follow. Selections (the focused unit, say) are shared the same way, so a click in one view shows in all of them.
+- **Data streams from where it lives, when it's needed.** Apps read NWB files straight from DANDI in the browser, without a server or a download step. Nothing loads until it's switched on, and every piece of data says whether it's loading, ready, not in this dataset, or failed, so the app can show it honestly. That keeps a first visit light, even on a slow connection.
+- **Heavy work is done once and shared.** Re-sorting a session's spikes, computing every unit's trial-aligned responses, summarising a whole study: someone with an upload key computes them once, in their browser, and shares the result through a public cache; everyone after loads it from there instead of recomputing.
+- **The data is shown as it is.** Apps say what was corrected, inferred or assumed (an assumed probe layout, a unit conversion, a simple test that doesn't control for a confound), next to the result, not in a footnote somewhere else.
+- **It should look and sound like science, and be fun to explore.** A calm dark theme, real units and axes, and sound that follows what's on screen (off until you turn it on).
 
 **Building an app?** Read [docs/recipes.md](docs/recipes.md) (the steps, in order) and [docs/catalog.md](docs/catalog.md) (every widget and utility, with props), then copy the example closest to your dataset.
-
-## Principles
-- **One shared clock and selection.** A `<FigletsProvider>` holds the session time and selections. Widgets subscribe through hooks. Fast-changing time is read inside animation loops, not through React state.
-- **Lazy data with honest states.** Every stream is a Resource that loads only when needed. It reports idle, loading, ready, absent (not in this dataset) or error, and widgets show that.
-- **Each widget stands alone.** Widgets take plain data or Resources as props and assume no particular dataset. A dataset's specifics (paths, column meanings) live in the app.
-- **Say what was corrected, inferred or assumed** about the data, in the app.
 
 ## Packages
 | Package | What it provides |
