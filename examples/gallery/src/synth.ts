@@ -113,14 +113,23 @@ const COLORS = ["#5ec2ff", "#ff9a5e", "#57e389", "#c6a8ff", "#ffd36b", "#ff7fa0"
 export const units: SynthUnit[] = Array.from({ length: 12 }, (_, u) => {
   const r = rng(100 + u), kind = KINDS[u % 6], base = 2 + r() * 8, out: number[] = [];
   const on = trialTable.cols.stimOn, rew = trialTable.cols.feedback.filter((_, i) => trialTable.cols.correct[i]);
-  const near = (a: Float64Array, t: number, d0: number, d1: number) => { for (const x of a) { if (t - x > d0 && t - x < d1) return true; if (x > t) break; } return false; };
-  for (let t = 0; t < DURATION; ) {
+  const lastBefore = (a: Float64Array, t: number) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= t) lo = m + 1; else hi = m; } return lo - 1; };
+  /** is there an event x with d0 < t − x < d1? */
+  const near = (a: Float64Array, t: number, d0: number, d1: number) => { const k = lastBefore(a, t - d0); return k >= 0 && t - a[k] > d0 && t - a[k] < d1; };
+  const rateAt = (t: number) => {
     let rate = base;
-    if (kind === "stimulus-driven" && near(on, t, 0.04, 0.25)) rate *= 6;
+    // stimulus-driven units grow with contrast; the second one prefers right-side stimuli
+    if (kind === "stimulus-driven") { const k = lastBefore(on, t); if (k >= 0 && t - on[k] > 0.04 && t - on[k] < 0.25) rate *= 1 + 7 * trialTable.cols.contrast[k] * (u < 6 || trialTable.cols.side[k] > 0 ? 1 : 0.25); }
     if (kind === "suppressed by stimulus" && near(on, t, 0, 0.4)) rate *= 0.1;
     if (kind === "reward" && near(rew, t, 0.05, 0.6)) rate *= 5;
     if (kind === "theta-paced") rate *= 1 + 0.9 * Math.sin(2 * Math.PI * 7 * t);
-    t += -Math.log(r() + 1e-12) / Math.max(0.1, rate);
+    return rate;
+  };
+  // an inhomogeneous Poisson process by thinning: candidates at the peak rate, kept with probability rate(t) / peak
+  const peak = base * 8;
+  for (let t = 0; t < DURATION; ) {
+    t += -Math.log(r() + 1e-12) / peak;
+    if (r() * peak > rateAt(t)) continue;
     if (kind === "bursty" && r() < 0.15) { for (let k = 0; k < 3; k++) { out.push(t); t += 0.004 + r() * 0.002; } continue; }
     if (out.length && t - out[out.length - 1] < 0.002) continue;   // refractory period
     out.push(t);

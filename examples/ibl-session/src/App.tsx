@@ -10,21 +10,31 @@ import { Timeline, Transport, type Lane } from "@figlets/timeline";
 import { Scene3D, StageLayer, ViewButtons, VideoLayer, view, type Stage, type CameraView } from "@figlets/scene3d";
 import { AudioBus, SoundButton } from "@figlets/audio";
 import { HeadFixedRig, POS, type RigLayer } from "@figlets/apparatus";
-import { UnitView, UnitsTable, UnitDetails, makeEphysLanes, useUnitView, ProbeView, probeViewFrame, Spikes3D, BrainLayer, type AlignEvents, type ProbeViewLayer } from "@figlets/ephys";
+import { UnitView, UnitsTable, UnitDetails, makeEphysLanes, useUnitView, ProbeView, probeViewFrame, Spikes3D, BrainLayer, TrialPsth, TrialAnalysisPanel, type AlignEvents, type ProbeViewLayer } from "@figlets/ephys";
 import { AboutButton, nwbAboutSections, encoreDataset, encoreAboutSections, encoreLink, type About } from "@figlets/about";
 import { assetLinks } from "@figlets/nwb";
-import { UploadKeyLink } from "@figlets/derived-cache";
+import { UploadKeyLink, type UploadTask } from "@figlets/derived-cache";
 import { IblSession, DANDISET, DEFAULT_SESSION, listSessions } from "./data";
 import { makeLanes as iblLanes, COLORS } from "./lanes";
 import { iblRigDriver } from "./rig-driver";
 import { aboutIbl } from "./about";
+import { iblDesign } from "./analysis";
 
-const sessionId = new URL(location.href).searchParams.get("session") ?? DEFAULT_SESSION;
+const params = new URL(location.href).searchParams;
+const sessionId = params.get("session") ?? DEFAULT_SESSION;
+// a link from the study view (study.html): open the trial analysis, optionally on a tab, with a unit
+// (NWB row) focused and the units coloured by a test. Applied once, then dropped from the address,
+// so a reload starts afresh (choices here don't outlive the page).
+const link = { analysis: params.get("analysis") === "1", unit: params.has("unit") ? Number(params.get("unit")) : null, test: params.get("test"), tab: params.get("tab") ?? undefined };
+if (["analysis", "unit", "test", "tab"].some((k) => params.has(k))) {
+  const q = new URLSearchParams(params); for (const k of ["analysis", "unit", "test", "tab"]) q.delete(k);
+  history.replaceState(null, "", `?${q}`);
+}
 
 const bus = new AudioBus();
 for (const [id, label] of [["task", "Task sounds (cue, error, reward)"], ["stimulus", "Stimulus tone"], ["wheel", "Wheel"], ["licks", "Licks"], ["spikes", "Spikes"], ["raw", "Raw voltage"]]) bus.channel(id, label);
 // nothing below is fetched until switched on (wheel and licks are small and on by default)
-const elements = createElements({ wheel: true, licks: true, pupil: false, motion: false, video: false, brain: false, spikes: false, probeview: false });
+const elements = createElements({ wheel: true, licks: true, pupil: false, motion: false, video: false, brain: false, spikes: link.analysis, probeview: false, analysis: link.analysis });
 
 export function App() {
   useDomTips();
@@ -50,7 +60,21 @@ function Main({ S }: { S: IblSession }) {
   const [stage, setStage] = useState<Stage | null>(null);
   const [rig, setRig] = useState<RigLayer | null>(null);
   const [pv, setPv] = useState<ProbeViewLayer | null>(null);
-  const on = Object.fromEntries(["wheel", "licks", "pupil", "motion", "video", "brain", "spikes", "probeview"].map((k) => [k, useElement(elements, k)])) as Record<string, boolean>;
+  const on = Object.fromEntries(["wheel", "licks", "pupil", "motion", "video", "brain", "spikes", "probeview", "analysis"].map((k) => [k, useElement(elements, k)])) as Record<string, boolean>;
+  // the trial analysis: PSTHs of every unit split by the task's conditions (cached, or computed here)
+  const design = useMemo(() => iblDesign(S), [S]);
+  const psth = useMemo(() => new TrialPsth(S.ephys, async () => design), [S, design]);
+  (window as any).fg.psth = psth;
+  const [uploads, setUploads] = useState<UploadTask[]>([]);
+  useEffect(() => { const add = (t: UploadTask) => setUploads((u) => [...u, t]); S.ephys.onUpload = add; psth.onUpload = add; }, [S, psth]);
+  useEffect(() => { if (on.analysis) setElement(elements, "spikes", true); }, [on.analysis]);
+  // from a study-view link: focus the unit once the units are known
+  useEffect(() => {
+    if (link.unit == null) return;
+    const go = () => { if (!S.ephys.units.ready) return false; const u = S.ephys.units.list.find((x) => x.row === link.unit); if (u) units.focus(u.index); link.unit = null; return true; };
+    if (go()) return;
+    const off = S.ephys.units.onChange(() => { if (go()) off(); }); return () => { off(); };
+  }, [S]);
 
   // the brain lives as long as the page: it colours units by region even while hidden
   const brain = useMemo(() => new BrainLayer(S.ephys.probes, "./atlas", {}), [S]);
@@ -82,7 +106,18 @@ function Main({ S }: { S: IblSession }) {
     { label: "Probe view", get pos() { return pv ? probeViewFrame(pv).pos : new THREE.Vector3(60, 14, 20); }, get target() { return pv ? probeViewFrame(pv).target : new THREE.Vector3(38, 6, -8); } },
   ], [on.brain, brain, pv]);
   const fly = (i: number) => { const v = views[i]; stage?.flyTo(v.pos, v.target, 1.6); };
+  // "Raw voltage here" (trial rasters): pause at 0.1× and show the probe view with the raw voltage at the playhead
+  const [wantRaw, setWantRaw] = useState(0);
+  const showRaw = () => { clock.pause(); clock.setRate(0.1); setElement(elements, "probeview", true); setWantRaw((x) => x + 1); };
+  useEffect(() => { if (!wantRaw || !pv) return; pv.settings.set("showRaw", true); const h = setTimeout(() => fly(5), 400); return () => clearTimeout(h); }, [wantRaw, pv]);
   useEffect(() => { if (on.brain) fly(0); }, [on.brain]);
+  // from a study-view link: colour the units by the test once the PSTHs are in, and show them in the brain
+  useEffect(() => {
+    if (!link.test) return;
+    const go = () => { if (!psth.ready) return false; const key = `m:auc_${link.test}`; link.test = null; setTimeout(() => { units.settings.set("colorBy", key); setElement(elements, "brain", true); setTimeout(() => fly(4), 700); }, 50); return true; };
+    if (go()) return;
+    const off = psth.onChange(() => { if (go()) off(); }); return () => { off(); };
+  }, [psth, stage]);
   useEffect(() => { if (on.video) fly(3); }, [on.video]);
   useEffect(() => { if (on.probeview && pv) { const h = setTimeout(() => fly(5), 600); return () => clearTimeout(h); } }, [on.probeview, pv]);
 
@@ -126,12 +161,12 @@ function Main({ S }: { S: IblSession }) {
       { id: "licks", label: "Licks", times: () => (S.licks.ready ? S.licks.times : null), load: () => S.licks.load() },
     ];
   }, [S]);
-  const resourcesOf: Record<string, any[]> = { wheel: [S.wheel, S.wheelMoves], licks: [S.licks], pupil: [S.camTimes, S.pupil], motion: [S.camTimes, S.motion], video: video.resources, brain: [S.ephys.probes], spikes: [S.ephys.units, S.ephys.spikes], probeview: [S.ephys.probes] };
-  const loading = [S.trials, S.epochs, S.replay, S.passiveGabor, ...Object.keys(resourcesOf).filter((k) => on[k]).flatMap((k) => resourcesOf[k])];
+  const resourcesOf: Record<string, any[]> = { wheel: [S.wheel, S.wheelMoves], licks: [S.licks], pupil: [S.camTimes, S.pupil], motion: [S.camTimes, S.motion], video: video.resources, brain: [S.ephys.probes], spikes: [S.ephys.units, S.ephys.spikes], probeview: [S.ephys.probes], analysis: [S.ephys.spikes, S.ephys.units, psth] };
+  const loading = [...new Set([S.trials, S.epochs, S.replay, S.passiveGabor, ...Object.keys(resourcesOf).filter((k) => on[k]).flatMap((k) => resourcesOf[k]), ...uploads])];
 
   return (
     <div style={{ position: "fixed", inset: 0, display: "flex", flexDirection: "column", padding: 8, gap: 8 }}>
-      <Header S={S} />
+      <Header S={S} onKeySaved={() => { S.ephys.retryDerived(); psth.retry(); }} />
       <div style={{ flex: 1, minHeight: 0 }}>
         <SplitPane direction="row" sizes={[0.62, 0.38]} storageKey="ibl-main">
           <SplitPane direction="column" sizes={[0.64, 0.36]} storageKey="ibl-left">
@@ -158,6 +193,8 @@ function Main({ S }: { S: IblSession }) {
                   { id: "probeview", label: "Probe view", size: "≈ 0.5 MB", resources: resourcesOf.probeview, settings: pv?.settings,
                     description: "The chosen probes stood upright beside the rig, side by side, with time flowing toward them: spikes fly in and land at their units' positions (if this session's spikes are precomputed), and/or the raw voltage of every channel streams in (~3 MB/s per probe, best at 0.1×). Key 6.",
                     quick: () => pv ? [{ key: "showSpikes", label: "Spikes", hint: "Spikes fly in and land at their units' positions (needs this session's spikes precomputed in the shared cache)" }, { key: "showRaw", label: "Raw voltage", hint: "Streams the raw AP band of every channel of each shown probe (~3 MB/s per probe, best at 0.1×)" }, ...pv.probeToggles()] : [] },
+                  { id: "analysis", label: "Trial analysis (PSTHs)", size: "≈ 4 MB cached", resources: resourcesOf.analysis,
+                    description: "Every unit's firing around stimulus onset, the first wheel movement and feedback, split by the task's conditions (stimulus side and contrast, block, choice, outcome): population PSTHs per brain region, a heatmap of all units, selectivity tests that can colour the units in the brain, and trial-by-trial rasters (one unit in every trial, every unit in one trial; click to go there, then see the raw voltage). Needs the spikes; the PSTHs come from the shared cache, or are computed once in a browser (reading the task's spike times) and shared." },
                 ]} />
                 <LoadingList resources={loading} />
               </>}
@@ -172,9 +209,11 @@ function Main({ S }: { S: IblSession }) {
             </Panel>
           </SplitPane>
           {on.spikes ? (
-            <SplitPane direction="column" sizes={[0.45, 0.55]} storageKey="ibl-right">
+            <SplitPane key={on.analysis ? "a" : "u"} direction="column" sizes={on.analysis ? [0.5, 0.2, 0.3] : [0.45, 0.55]} storageKey={on.analysis ? "ibl-right-analysis" : "ibl-right"}>
+              {on.analysis && <Panel title="Trial analysis" flush><TrialAnalysisPanel psth={psth} view={units} design={design} onShowRaw={showRaw} regionColor={(r) => brain.regionColor(r)} initialTab={link.tab} initialContrast={params.get("test") ?? undefined}
+                onColorBy={() => { setElement(elements, "brain", true); setTimeout(() => fly(4), 700); }} /></Panel>}
               <Panel title="Units" flush actions={<SettingsButton settings={units.settings} />}><UnitsTable view={units} ephys={S.ephys} /></Panel>
-              <Panel title="Focused unit" flush><UnitDetails view={units} ephys={S.ephys} alignTo={alignTo}
+              <Panel title="Focused unit" flush><UnitDetails view={units} ephys={S.ephys} alignTo={alignTo} design={design}
                 onShowInScene={(u) => { setElement(elements, "brain", true); setTimeout(() => { const p = brainUnitWorld(S, brain, u.index); if (p) stage?.flyTo(p.clone().add(new THREE.Vector3(6, 3, 8)), p); }, 300); }} /></Panel>
             </SplitPane>
           ) : (
@@ -224,7 +263,7 @@ function TrialLine({ S }: { S: IblSession }) {
   return <div style={{ fontSize: 12.5 }}>{line}</div>;
 }
 
-function Header({ S }: { S: IblSession }) {
+function Header({ S, onKeySaved }: { S: IblSession; onKeySaved: () => void }) {
   const M = S.meta;
   const [links, setLinks] = useState<{ dandiset: string; neurosift: string } | null>(null);
   const [sessions, setSessions] = useState<{ id: string; label: string; detail?: string }[]>([]);
@@ -240,11 +279,12 @@ function Header({ S }: { S: IblSession }) {
       <select value={sessionId} onChange={(e) => { location.search = `?session=${e.target.value}`; }} title="Choose another session" style={{ maxWidth: 220 }}>
         {(sessions.length ? sessions : [{ id: sessionId, label: sessionId }]).map((s) => <option key={s.id} value={s.id}>{s.label} {s.detail ?? ""}</option>)}
       </select>
+      <a href="./study.html" title="Every summarised session of the Brain-Wide Map at once: which regions are selective for the stimulus, choice, feedback and block prior, with links back to the sessions">Study view</a>
       <AboutButton about={about} />
       {links && <a href={links.dandiset} target="_blank" rel="noopener">DANDI</a>}
       {links && <a href={links.neurosift} target="_blank" rel="noopener">Neurosift</a>}
       {encore && <a href={encore.href} target="_blank" rel="noopener" title="Encore Science's tests of the paper's claims on this dataset">{encore.label}</a>}
-      <span style={{ fontSize: 11 }}><UploadKeyLink onSaved={() => S.ephys.retryDerived()} /></span>
+      <span style={{ fontSize: 11 }}><UploadKeyLink onSaved={onKeySaved} /></span>
     </div>
   );
 }

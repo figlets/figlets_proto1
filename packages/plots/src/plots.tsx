@@ -2,8 +2,8 @@
 // ratio and redraws; the plots below are built on it and take plain arrays, so they work with any
 // data. `live` plots redraw every frame from the shared clock (e.g. to move a playhead).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { useClockFrame, type FrameContext } from "@figlets/core";
-import { correlogram, psth, alignedRows, histogram, quantileRange } from "./stats";
+import { useClockFrame, divergingRgb, type FrameContext } from "@figlets/core";
+import { correlogram, psth, alignedRows, histogram, quantileRange, alignedCounts, trialMean, smooth } from "./stats";
 
 export const PLOT = { text: "#6f7b8c", grid: "rgba(255,255,255,0.08)", now: "#ffd36b", font: "10px Inter, system-ui, sans-serif", color: "#7fb2ff" };
 export type Draw = (g: CanvasRenderingContext2D, w: number, h: number, f?: FrameContext) => void;
@@ -154,18 +154,263 @@ export function Scatter({ x, y, colors, highlight, height = 160, color = PLOT.co
   } : undefined} />;
 }
 
-/** A matrix as an image (rows × cols, row-major), each row scaled to its own max unless `global`. */
-export function Heatmap({ data, rows, cols, height = 120, global = false, color = [127, 178, 255] }: {
+/**
+ * A matrix as an image (rows × cols, row-major). By default each row is scaled to its own max; with
+ * `global` to the whole matrix's; with `range` to [lo, hi]. `diverging` maps values symmetric about 0
+ * (blue below, orange above; NaN dark). `rowColors` draws a strip on the left (e.g. regions), `xMarks`
+ * vertical lines at fractions of the width, `highlight` outlines one row, `onPickRow` reports clicks.
+ */
+export function Heatmap({ data, rows, cols, height = 120, global = false, color = [127, 178, 255], range, diverging = false, rowColors, xMarks = [], highlight = -1, onPickRow }: {
   data: ArrayLike<number> | null; rows: number; cols: number; height?: number; global?: boolean; color?: [number, number, number];
+  range?: [number, number]; diverging?: boolean; rowColors?: string[]; xMarks?: number[]; highlight?: number; onPickRow?: (row: number) => void;
 }) {
-  return <CanvasPlot height={height} deps={[data, rows, cols, global]} draw={(g, w, h) => {
+  const strip = rowColors ? 6 : 0;
+  return <CanvasPlot height={height} deps={[data, rows, cols, global, range?.join(), diverging, rowColors, xMarks.join(), highlight]} draw={(g, w, h) => {
     if (!data || !rows || !cols) { note(g, "no data", h); return; }
-    const img = g.createImageData(cols, rows); let gm = 1e-12; if (global) for (let i = 0; i < data.length; i++) gm = Math.max(gm, data[i]);
+    const img = g.createImageData(cols, rows); let gm = 1e-12; if (global && !range) for (let i = 0; i < data.length; i++) if (Math.abs(data[i]) > gm) gm = Math.abs(data[i]);
     for (let r = 0; r < rows; r++) {
-      let m = gm; if (!global) { m = 1e-12; for (let c = 0; c < cols; c++) m = Math.max(m, data[r * cols + c]); }
-      for (let c = 0; c < cols; c++) { const a = Math.min(1, data[r * cols + c] / m), o = 4 * (r * cols + c); img.data[o] = color[0] * a; img.data[o + 1] = color[1] * a; img.data[o + 2] = color[2] * a; img.data[o + 3] = 255; }
+      let m = gm; if (!global && !range) { m = 1e-12; for (let c = 0; c < cols; c++) m = Math.max(m, Math.abs(data[r * cols + c])); }
+      for (let c = 0; c < cols; c++) {
+        const v = data[r * cols + c], o = 4 * (r * cols + c);
+        let rgb: [number, number, number];
+        if (v !== v) rgb = [20, 24, 30];
+        else if (diverging) { const s = range ? Math.max(Math.abs(range[0]), Math.abs(range[1])) || 1 : m; rgb = divergingRgb(v / s); }
+        else { const a = range ? (v - range[0]) / (range[1] - range[0] || 1) : v / m, f = Math.max(0, Math.min(1, a)); rgb = [color[0] * f, color[1] * f, color[2] * f]; }
+        img.data[o] = rgb[0]; img.data[o + 1] = rgb[1]; img.data[o + 2] = rgb[2]; img.data[o + 3] = 255;
+      }
     }
     const tmp = document.createElement("canvas"); tmp.width = cols; tmp.height = rows; tmp.getContext("2d")!.putImageData(img, 0, 0);
-    g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, w, h);
+    g.imageSmoothingEnabled = false; g.drawImage(tmp, strip, 0, w - strip, h);
+    const rh = h / rows;
+    if (rowColors) for (let r = 0; r < rows; r++) { g.fillStyle = rowColors[r] ?? "#555"; g.fillRect(0, r * rh, strip - 1, Math.max(1, rh)); }
+    g.fillStyle = "rgba(255,255,255,0.45)"; for (const x of xMarks) g.fillRect(strip + Math.round(x * (w - strip)), 0, 1, h);
+    if (highlight >= 0 && highlight < rows) { g.strokeStyle = "#fff"; g.lineWidth = 1; g.strokeRect(0.5, highlight * rh + 0.5, w - 1, Math.max(2, rh) - 1); }
+  }} onClick={onPickRow ? (_x, y, _w, h) => onPickRow(Math.min(rows - 1, Math.max(0, Math.floor((y / h) * rows)))) : undefined} />;
+}
+
+// ------------------------------------------------------------------ trial-aligned plots
+
+/** One line of a PSTH plot: a mean per bin, optionally its standard error (a band), with a legend entry. */
+export type Trace = { label: string; color: string; mean: ArrayLike<number>; sem?: ArrayLike<number>; n?: number; dashed?: boolean };
+
+/** About 4–6 round tick values covering [lo, hi]. */
+export function niceTicks(lo: number, hi: number, target = 5): number[] {
+  const span = hi - lo; if (!(span > 0)) return [lo];
+  const raw = span / target, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  const out: number[] = []; for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+  return out;
+}
+
+/**
+ * Lines (mean ± SEM bands) over time around an event: bin i covers [t0 + i·binS, t0 + (i+1)·binS)
+ * seconds. Axes with round ticks; `marks` are vertical lines at times (default the event, 0); the
+ * legend lists the traces (with n). `yRange` fixes the y axis (e.g. to compare small multiples);
+ * `zero` draws a horizontal line at 0 (e.g. for baseline-subtracted rates). With many traces the
+ * bands are left out (`bands`) so the lines stay readable.
+ */
+export function PsthLines({ traces, t0, binS, height = 130, unit = "Hz", marks = [0], yRange, zero = false, legend = true, title, bands = traces.length <= 4, onPickTime }: {
+  traces: Trace[]; t0: number; binS: number; height?: number; unit?: string; marks?: number[]; yRange?: [number, number]; zero?: boolean;
+  legend?: boolean; title?: string; /** draw the SEM bands (default: up to 4 traces) */ bands?: boolean; onPickTime?: (t: number) => void;
+}) {
+  const nb = Math.max(0, ...traces.map((t) => t.mean.length)), t1 = t0 + nb * binS;
+  const [lo, hi] = useMemo(() => {
+    if (yRange) return yRange;
+    let a = Infinity, b = -Infinity;
+    for (const t of traces) for (let i = 0; i < t.mean.length; i++) { const m = t.mean[i], e = t.sem?.[i] ?? 0; if (m !== m) continue; a = Math.min(a, m - e); b = Math.max(b, m + e); }
+    if (a === Infinity) return [0, 1] as [number, number];
+    if (unit === "Hz" && !zero) a = Math.min(0, a);
+    const pad = (b - a) * 0.05 || 1; return [a === 0 ? 0 : a - pad, b + pad] as [number, number];
+  }, [traces, yRange?.join(), unit, zero]);
+  const L = 34, B = 14, T = title ? 13 : 4;
+  return (
+    <div>
+      <CanvasPlot height={height} deps={[traces, lo, hi, t0, binS, marks.join(), title, bands]} draw={(g, w, h) => {
+        if (!nb) { note(g, "no data", h); return; }
+        const pw = w - L - 4, ph = h - B - T;
+        const X = (t: number) => L + ((t - t0) / (t1 - t0)) * pw, Y = (v: number) => T + ph - ((v - lo) / (hi - lo || 1)) * ph;
+        g.font = PLOT.font; g.fillStyle = PLOT.text;
+        for (const v of niceTicks(lo, hi, Math.max(2, Math.floor(ph / 28)))) { const y = Math.round(Y(v)); g.fillStyle = PLOT.grid; g.fillRect(L, y, pw, 1); g.fillStyle = PLOT.text; g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(+v.toPrecision(3) + "", L - 4, y); }
+        for (const v of niceTicks(t0, t1, Math.max(2, Math.floor(pw / 60)))) { const x = Math.round(X(v)); g.fillStyle = PLOT.grid; g.fillRect(x, T, 1, ph); g.fillStyle = PLOT.text; g.textAlign = "center"; g.textBaseline = "top"; g.fillText(`${+v.toFixed(3)}`, x, T + ph + 2); }
+        g.textAlign = "left"; g.textBaseline = "top"; g.fillText(unit, 2, T);
+        if (title) { g.fillStyle = "#c9d4e0"; g.font = "600 10.5px Inter, system-ui"; g.fillText(title, L, 0); g.font = PLOT.font; }
+        if (zero && lo < 0 && hi > 0) { g.fillStyle = "rgba(255,255,255,0.3)"; g.fillRect(L, Math.round(Y(0)), pw, 1); }
+        g.fillStyle = "rgba(255,255,255,0.45)"; for (const m of marks) if (m >= t0 && m <= t1) g.fillRect(Math.round(X(m)), T, 1, ph);
+        g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+        const xc = (i: number) => X(t0 + (i + 0.5) * binS);
+        for (const t of traces) if (t.sem && bands) {
+          g.fillStyle = t.color; g.globalAlpha = 0.18; g.beginPath(); let started = false;
+          for (let i = 0; i < t.mean.length; i++) { const m = t.mean[i]; if (m !== m) continue; const y = Y(m + t.sem[i]); if (!started) { g.moveTo(xc(i), y); started = true; } else g.lineTo(xc(i), y); }
+          for (let i = t.mean.length - 1; i >= 0; i--) { const m = t.mean[i]; if (m !== m) continue; g.lineTo(xc(i), Y(m - t.sem[i])); }
+          g.closePath(); g.fill(); g.globalAlpha = 1;
+        }
+        for (const t of traces) {
+          g.strokeStyle = t.color; g.lineWidth = 1.5; g.setLineDash(t.dashed ? [4, 3] : []); g.beginPath(); let pen = false;
+          for (let i = 0; i < t.mean.length; i++) { const m = t.mean[i]; if (m !== m) { pen = false; continue; } if (!pen) { g.moveTo(xc(i), Y(m)); pen = true; } else g.lineTo(xc(i), Y(m)); }
+          g.stroke();
+        }
+        g.setLineDash([]); g.restore();
+      }} onClick={onPickTime ? (x, _y, w) => onPickTime(t0 + ((x - L) / (w - L - 4)) * (t1 - t0)) : undefined} />
+      {legend && traces.length > 1 && <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px", fontSize: 10.5, color: PLOT.text, paddingLeft: L }}>
+        {traces.map((t) => <span key={t.label} style={{ whiteSpace: "nowrap" }}><span style={{ display: "inline-block", width: 10, height: 2, background: t.color, verticalAlign: "middle", marginRight: 4 }} />{t.label}{t.n != null ? ` (${t.n})` : ""}</span>)}
+      </div>}
+    </div>
+  );
+}
+
+/** A group of trials for SplitAligned and the trial analyses: a label, a colour and trial indices. */
+export type TrialGroupLike = { label: string; color: string; trials: ArrayLike<number> };
+
+/**
+ * One spike train around a per-trial event, split into groups of trials: a raster (rows grouped and
+ * coloured by group; up to `maxRows`, sampled evenly within each group) over a PSTH per group (mean ±
+ * SEM across trials, Gaussian-smoothed by `smoothBins`). `events` holds one time per trial (NaN: no
+ * event, left out). Window [pre, post] in seconds (pre negative).
+ */
+export function SplitAligned({ spikes, events, groups, window, binS = 0.02, smoothBins = 1, maxRows = 160, height = 110, marks = [0] }: {
+  spikes: ArrayLike<number> | null; events: ArrayLike<number> | null; groups: TrialGroupLike[]; window: [number, number];
+  binS?: number; smoothBins?: number; maxRows?: number; height?: number; marks?: number[];
+}) {
+  const [pre, post] = window;
+  const res = useMemo(() => {
+    if (!spikes || !events) return null;
+    const valid = groups.map((gr) => Array.from(gr.trials).filter((k) => events[k] === events[k]));
+    const total = valid.reduce((a, v) => a + v.length, 0); if (!total) return { rows: [], traces: [] as Trace[] };
+    const rows: { color: string; d: Float64Array; sep: boolean }[] = [];
+    valid.forEach((v, gi) => {
+      const take = Math.max(v.length ? 1 : 0, Math.round((v.length / total) * Math.min(maxRows, total))), step = v.length / Math.max(1, take);
+      const ev = Float64Array.from({ length: take }, (_, r) => events[v[Math.floor(r * step)]]);
+      alignedRowsWindow(spikes, ev, pre, post).forEach((d, r) => rows.push({ color: groups[gi].color, d, sep: r === 0 && rows.length > 0 }));
+    });
+    const { counts, nBins } = alignedCounts(spikes, events, pre, post, binS);
+    const traces = groups.map((gr, gi) => { const m = trialMean(counts, nBins, binS, valid[gi]); return { label: gr.label, color: gr.color, mean: smooth(m.mean, smoothBins), sem: smooth(m.sem, smoothBins), n: m.n }; });
+    return { rows, traces };
+  }, [spikes, events, groups, pre, post, binS, smoothBins, maxRows]);
+  return (
+    <div>
+      <CanvasPlot height={height} deps={[res]} draw={(g, w, h) => {
+        if (!res) { note(g, !spikes ? "reading spikes…" : "loading trials…", h); return; }
+        if (!res.rows.length) { note(g, "no trials", h); return; }
+        const L = 34, pw = w - L - 4, rh = h / res.rows.length, X = (d: number) => L + ((d - pre) / (post - pre)) * pw;
+        res.rows.forEach((r, i) => {
+          if (r.sep) { g.fillStyle = "rgba(255,255,255,0.25)"; g.fillRect(L, i * rh, pw, 1); }
+          g.fillStyle = r.color; g.fillRect(L - 5, i * rh, 3, Math.max(1, rh));
+          for (const d of r.d) g.fillRect(X(d), i * rh, 1.2, Math.max(1, rh));
+        });
+        g.fillStyle = "rgba(255,255,255,0.4)"; for (const m of marks) g.fillRect(Math.round(X(m)), 0, 1, h);
+        label(g, `${res.rows.length} trials shown`, w - 3, 2, "right");
+      }} />
+      {res && res.traces.length > 0 && <PsthLines traces={res.traces} t0={pre} binS={binS} marks={marks} height={Math.round(height * 0.95)} />}
+    </div>
+  );
+}
+
+/** spike times relative to each event within [e + pre, e + post) */
+function alignedRowsWindow(spikes: ArrayLike<number>, events: ArrayLike<number>, pre: number, post: number): Float64Array[] {
+  return Array.from(events, (e) => {
+    let lo = 0, hi = spikes.length; while (lo < hi) { const m = (lo + hi) >> 1; if (spikes[m] < e + pre) lo = m + 1; else hi = m; }
+    const out: number[] = []; for (let i = lo; i < spikes.length && spikes[i] < e + post; i++) out.push(spikes[i] - e);
+    return Float64Array.from(out);
+  });
+}
+
+// ------------------------------------------------------------------ rasters with one row per trial (or unit)
+
+/**
+ * One row of a RowRaster: spike times (in the raster's x units), colours, marks (short bars at the
+ * row's own events), and `group`: consecutive rows with the same group get one label in the left margin.
+ */
+export type RasterRow = { times: ArrayLike<number>; color?: string; strip?: string; marks?: { t: number; color: string }[]; sep?: boolean; title?: string; group?: string };
+/** A vertical line across every row, with an optional label at the top. */
+export type RasterMark = { t: number; color: string; label?: string };
+
+/**
+ * A raster with one row per item (every trial of a unit, or every unit in a trial): each spike a
+ * tick at its x in `range`, an optional colour strip per row, per-row marks (short bars at the row's
+ * own events), lines across all rows, separators between groups. Its height grows with the rows
+ * (`rowHeight` px each), so put it in a scrolling box. Rows with a `group` get group labels in a
+ * left margin (`groupWidth` px; a group too short for its label gets only its bracket, the label is in
+ * the hover text). `axis` (a unit, e.g. "s from stimulus onset") adds a time axis that sticks to the
+ * bottom of the scrolling box. `overlay` draws on top every frame (e.g. the playhead); `onPick(row, x)`
+ * reports clicks; hovering shows the row's `title`.
+ */
+export function RowRaster({ rows, range, rowHeight = 3, minHeight = 100, color = PLOT.color, marks = [], highlight = -1, groupWidth = 84, axis, overlay, onPick, empty = "no rows" }: {
+  rows: RasterRow[]; range: [number, number]; rowHeight?: number; minHeight?: number; color?: string; marks?: RasterMark[]; highlight?: number; groupWidth?: number; axis?: string;
+  overlay?: (g: CanvasRenderingContext2D, X: (t: number) => number, rowY: (r: number) => number, rowH: number, f?: FrameContext) => void;
+  onPick?: (row: number, x: number) => void; empty?: string;
+}) {
+  const hasGroups = rows.some((r) => r.group), G = hasGroups ? groupWidth : 0;
+  const [a, b] = range, hasStrip = rows.some((r) => r.strip), L = G + (hasStrip ? 6 : 0), nLab = marks.filter((m) => m.label).length, top = nLab > 1 ? 24 : nLab ? 12 : 0;
+  const height = Math.max(minHeight, top + rows.length * rowHeight);
+  const geom = (w: number) => {
+    const rh = rows.length ? (height - top) / rows.length : 1;
+    return { rh, X: (t: number) => L + ((t - a) / (b - a || 1)) * (w - L), rowY: (r: number) => top + r * rh };
+  };
+  const [tip, setTip] = useState("");
+  return (
+    <div style={{ position: "relative" }} title={tip}
+      onMouseMove={(e) => { const y = e.clientY - e.currentTarget.getBoundingClientRect().top - top, r = Math.floor((y / (height - top)) * rows.length); setTip(rows[r]?.title ?? rows[r]?.group ?? ""); }}>
+      <CanvasPlot height={height} deps={[rows, a, b, marks, highlight, color]} draw={(g, w, h) => {
+        if (!rows.length) { note(g, empty, Math.min(h, 60)); return; }
+        const { rh, X, rowY } = geom(w), tickH = Math.max(1, rh > 3 ? rh - 1 : rh);
+        if (highlight >= 0 && highlight < rows.length) { g.fillStyle = "rgba(127,178,255,0.22)"; g.fillRect(0, rowY(highlight), w, Math.max(2, rh)); }
+        // labels left to right, each on the first of two lines where it doesn't overlap the previous one
+        const ends = [-Infinity, -Infinity]; g.font = PLOT.font;
+        for (const m of [...marks].sort((p, q) => p.t - q.t)) {
+          const x = X(m.t); g.fillStyle = m.color; g.globalAlpha = 0.55; g.fillRect(Math.round(x), top, 1, h - top); g.globalAlpha = 1;
+          if (!m.label) continue;
+          const line = x + 2 > ends[0] ? 0 : x + 2 > ends[1] ? 1 : 0, tw = g.measureText(m.label).width;
+          label(g, m.label, x + 2, line * 12, "left", m.color); g.fillStyle = m.color; g.fillRect(Math.round(x), line * 12, 1, top - line * 12);
+          ends[line] = x + 2 + tw + 6;
+        }
+        rows.forEach((r, i) => {
+          const y = rowY(i);
+          if (r.sep && i) { g.fillStyle = "rgba(255,255,255,0.3)"; g.fillRect(L, y, w - L, 1); }
+          if (r.strip) { g.fillStyle = r.strip; g.fillRect(G, y, 5, Math.max(1, rh)); }
+          if (r.marks) for (const m of r.marks) { if (m.t < a || m.t > b) continue; g.fillStyle = m.color; g.fillRect(Math.round(X(m.t)) - 1, y, 3, Math.max(1, rh)); }
+          g.fillStyle = r.color ?? color;
+          for (let k = 0; k < r.times.length; k++) { const t = r.times[k]; if (t >= a && t < b) g.fillRect(X(t), y, 1.2, tickH); }
+        });
+        // group labels: one per run of rows with the same group, centred on it, with a bracket
+        if (hasGroups) {
+          g.font = PLOT.font; g.textAlign = "right"; g.textBaseline = "middle";
+          for (let i = 0; i < rows.length;) {
+            let j = i; while (j < rows.length && rows[j].group === rows[i].group) j++;
+            const name = rows[i].group, c = rows[i].strip ?? rows[i].color ?? color, y0 = rowY(i), y1 = rowY(j);
+            if (name) {
+              g.fillStyle = c; g.fillRect(G - 4, y0 + 1, 2, Math.max(1, y1 - y0 - 2)); g.fillStyle = "#c9d4e0";
+              if (y1 - y0 >= 9) {
+                let s = name; while (s.length > 1 && g.measureText(s).width > G - 8) s = s.slice(0, -2) + "…";
+                g.fillText(s, G - 6, Math.min(y1 - 6, Math.max(y0 + 6, (y0 + y1) / 2)));
+              }
+            }
+            i = j;
+          }
+          g.textAlign = "left"; g.textBaseline = "alphabetic";
+        }
+      }} />
+      {overlay && <CanvasPlot height={height} live deps={[rows, a, b]} style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+        draw={(g, w, _h, f) => { const { rh, X, rowY } = geom(w); overlay(g, X, rowY, rh, f); }} />}
+      {onPick && <div style={{ position: "absolute", inset: 0, cursor: "pointer" }} onClick={(e) => {
+        const R = e.currentTarget.getBoundingClientRect(), x = e.clientX - R.left, y = e.clientY - R.top - top;
+        const r = Math.floor((y / (height - top)) * rows.length); if (r < 0 || r >= rows.length) return;
+        if (x < L) return;   // the group labels
+        onPick(r, a + ((x - L) / (R.width - L)) * (b - a));
+      }} />}
+      {axis && <div style={{ position: "sticky", bottom: 0, background: "var(--fg-panel-solid, #0d1118)" }}><TimeAxis range={range} strip={L} unit={axis} /></div>}
+    </div>
+  );
+}
+
+/** A time axis (round ticks) to put under a RowRaster with the same range and strip. */
+export function TimeAxis({ range, strip = 0, unit = "s", format }: { range: [number, number]; strip?: number; unit?: string; format?: (t: number) => string }) {
+  return <CanvasPlot height={14} deps={[range[0], range[1], strip]} draw={(g, w) => {
+    const [a, b] = range, X = (t: number) => strip + ((t - a) / (b - a || 1)) * (w - strip);
+    g.font = PLOT.font; g.fillStyle = PLOT.text; g.textBaseline = "top";
+    const uw = g.measureText(unit).width;   // tick labels that would run into the unit text are left out
+    for (const v of niceTicks(a, b, Math.max(2, Math.floor(w / 70)))) {
+      const x = X(v), t = format ? format(v) : `${+v.toFixed(3)}`; g.fillRect(Math.round(x), 0, 1, 3);
+      if (x + g.measureText(t).width / 2 < w - uw - 8) { g.textAlign = "center"; g.fillText(t, x, 3); }
+    }
+    g.textAlign = "right"; g.fillText(unit, w - 1, 3);
   }} />;
 }

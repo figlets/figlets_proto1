@@ -111,6 +111,49 @@ Transpose what isn't audible (tones of 2–32 kHz played three octaves down) and
 `UnitView` + `<UnitsTable>` + `<UnitDetails alignTo>`, as in every example. `alignTo` lists the
 events a unit's spikes can be aligned to (stimulus, movement, reward, ripples…).
 
+For a task with trials, write a `TrialDesign` (examples/ibl-session/src/analysis.ts is the model):
+the events to align to (one time per trial, NaN where a trial has none) with a window, the ways
+to split the trials (stimulus side, contrast, choice, outcome…; each a list of groups of trial
+indices with labels and colours), the response windows to count, and the two-group contrasts to
+test in them. Then:
+
+```tsx
+const design = useMemo(() => myDesign(S), [S]);           // after the trials are loaded
+const psth = useMemo(() => new TrialPsth(S.ephys, async () => design), [S, design]);
+<TrialAnalysisPanel psth={psth} view={units} design={design} regionColor={(r) => brain.regionColor(r)}
+  onShowRaw={() => { /* e.g. pause at 0.1×, open the probe view with raw voltage */ }} />
+<UnitDetails view={units} ephys={S.ephys} alignTo={alignTo} design={design} />
+```
+
+Give the design the trials' `bounds` (start/stop) so the trial raster knows which trial the
+playhead is in. Clicking in either raster pauses the clock at that moment, so everything else on
+the clock (probe view, video, timeline) shows it. Use the windows and conditions of the study's own analyses where it has them, and say in the
+contrast's `description` what the simple test doesn't control for (e.g. correlated conditions,
+slow drifts). The PSTHs of every unit are computed once (reading the task's spike chunks) and
+shared through the cache; changing the design changes its cache key.
+
+### Every session at once
+
+To explore a whole study (e.g. which regions are selective across all sessions) with links back to
+the sessions, summarise each session and pool the summaries into an index; examples/ibl-session's
+`batch.tsx` (the batch job), `study.ts` (where things live) and `study-app.tsx` (the study page)
+are the model:
+
+1. **Batch job** (a page of its own): a `BatchRun` whose work, per session, opens it, loads the
+   trials, the spikes (`ephys.spikesPolicy = "memory"` or `"share"`), the units and a `TrialPsth`
+   (`opts.computeWithoutKey = true`, `opts.share` as chosen), then uploads
+   `summarizeTrialPsth(...)` under a per-session prefix keyed by the summary and design versions
+   (not by the trial data, so the study page can find it). `afterJob`/`onFinish` publish
+   `buildStudyIndex({base: newest, add: new summaries, generation: newest + 1})` as the next
+   generation; `latestGeneration` finds the newest. Show it with `<BatchView>`. Check the cache
+   first so a run can resume anywhere; without an upload key, keep the index in IndexedDB as a
+   preview.
+2. **Study page** (another page): load the newest index, show `regionRows` (a binomial test of each
+   region's count against α, corrected for the number of regions), an `AtlasMapLayer` of every
+   unit, and per region `trace(...)`, its sessions and its most selective units.
+3. **Links**: open a session's page with `?session=…&analysis=1&unit=<row>&test=…&tab=…`; the
+   session page applies them once and drops them from the address.
+
 ## 9. About this experiment
 
 `<AboutButton about={buildAbout(S)}>`: your sections first, then a link to Encore, then the metadata:

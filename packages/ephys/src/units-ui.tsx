@@ -3,11 +3,12 @@
 // events, rate over the session). Both read a UnitView (the shared model) and an EphysData.
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { fmtTime, useClock } from "@figlets/core";
-import { Correlogram, EventAligned, TimePlot } from "@figlets/plots";
+import { Correlogram, EventAligned, SplitAligned, TimePlot } from "@figlets/plots";
 import type { EphysData } from "./ephys-data";
 import type { UnitView, SortKey } from "./unit-view";
 import type { Unit } from "./ephys";
 import type { MetricInfo } from "./schema";
+import type { TrialDesign } from "./trials";
 import { isiViolationFraction } from "@figlets/plots";
 import "./units-ui.css";
 
@@ -134,14 +135,16 @@ export type AlignEvents = { id: string; label: string; times: () => ArrayLike<nu
 /**
  * The focused unit (and the one compared with it): header, every metric of the units table grouped,
  * the autocorrelogram (± window, click to change), a cross-correlogram when two are selected, spikes
- * aligned to the chosen events, and the rate over the session with the playhead.
+ * aligned to the chosen events, and the rate over the session with the playhead. With a trial `design`,
+ * the events menu also offers its splits: a raster grouped by condition over one PSTH per group.
  */
-export function UnitDetails({ view, ephys, alignTo = [], onShowInScene }: { view: UnitView; ephys: EphysData; alignTo?: AlignEvents[]; onShowInScene?: (u: Unit) => void }) {
+export function UnitDetails({ view, ephys, alignTo = [], design, onShowInScene }: { view: UnitView; ephys: EphysData; alignTo?: AlignEvents[]; design?: TrialDesign | null; onShowInScene?: (u: Unit) => void }) {
   const V = useUnitView(view), L = V.list, S = ephys.schema, M = S.metrics, clock = useClock();
   const u = L[V.selected[0]], u2 = L[V.selected[1]];
   const t = useSpikeTrain(ephys, u?.row), t2 = useSpikeTrain(ephys, u2?.row);
   const [win, setWin] = useState(0.05), [alignId, setAlignId] = useState(alignTo[0]?.id ?? ""), [alignWin, setAlignWin] = useState(0.5);
-  const A = alignTo.find((a) => a.id === alignId) ?? alignTo[0];
+  const split = design?.splits.find((x) => `split:${x.id}` === alignId), splitAlign = split && design!.alignments.find((a) => a.id === split.align);
+  const A = split ? undefined : alignTo.find((a) => a.id === alignId) ?? alignTo[0];
   const [, bump] = useState(0);
   useEffect(() => { if (A && !A.times() && A.load) A.load().then(() => bump((x) => x + 1)); }, [A]);
   if (!u) return <div className="fg-units-empty fg-dim">Click a unit (Shift-click a second one to compare) to see its metrics, correlograms and spikes around events.</div>;
@@ -164,14 +167,19 @@ export function UnitDetails({ view, ephys, alignTo = [], onShowInScene }: { view
         {onShowInScene && <button onClick={() => onShowInScene(u)}>Show in scene</button>}
         <button onClick={() => V.select(null)}>Clear</button>
       </div>
-      <div className="fg-mgrid">{["quality", "firing", "amplitude", "position", "identity", "other"].filter((g) => groups.has(g)).map((g) => (
+      <div className="fg-mgrid">{["quality", "firing", "amplitude", "position", "analysis", "identity", "other"].filter((g) => groups.has(g)).map((g) => (
         <div key={g} className="fg-mg"><div className="gh">{g}</div>{groups.get(g)!.map(([k, v, ti]) => <div key={k} className="mr" title={ti}><span>{k}</span><span>{v}</span></div>)}</div>
       ))}{!V.metrics.size && <div className="fg-dim">loading metrics…</div>}</div>
       <div className="fg-plot"><div className="pt">Autocorrelogram <span className="fg-dim">±<a href="#" onClick={(e) => { e.preventDefault(); setWin(win === 0.05 ? 0.2 : win === 0.2 ? 0.02 : 0.05); }}>{win * 1000} ms</a>, 1 ms bins; shaded: ±1.5 ms</span></div><Correlogram a={t} windowS={win} color={col} /></div>
       {u2 && <div className="fg-plot"><div className="pt">Cross-correlogram: unit {u2.row} relative to unit {u.row}</div><Correlogram a={t} b={t2} windowS={win} color={V.color[u2.index]} /></div>}
-      {A && <div className="fg-plot"><div className="pt">Aligned to <select value={A.id} onChange={(e) => setAlignId(e.target.value)}>{alignTo.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select>
-        <span className="fg-dim"> ±<a href="#" onClick={(e) => { e.preventDefault(); const W = [0.1, 0.25, 0.5, 1, 2]; setAlignWin(W[(W.indexOf(alignWin) + 1) % W.length]); }}>{alignWin * 1000} ms</a></span></div>
-        <EventAligned spikes={t} events={E} window={alignWin} color={col} /></div>}
+      {(A || split) && <div className="fg-plot"><div className="pt">Aligned to <select value={split ? alignId : A!.id} onChange={(e) => setAlignId(e.target.value)}>
+          {alignTo.length > 0 && <optgroup label="Events">{alignTo.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</optgroup>}
+          {design && <optgroup label="Trials, split by condition">{design.splits.map((x) => <option key={x.id} value={`split:${x.id}`}>{design.alignments.find((a) => a.id === x.align)?.label ?? x.align}: {x.label}</option>)}</optgroup>}
+        </select>
+        {A && <span className="fg-dim"> ±<a href="#" onClick={(e) => { e.preventDefault(); const W = [0.1, 0.25, 0.5, 1, 2]; setAlignWin(W[(W.indexOf(alignWin) + 1) % W.length]); }}>{alignWin * 1000} ms</a></span>}
+        {split && splitAlign && <span className="fg-dim"> {(splitAlign.window[0] * 1000).toString().replace("-", "−")} to +{splitAlign.window[1] * 1000} ms; mean ± SEM across trials</span>}</div>
+        {A && <EventAligned spikes={t} events={E} window={alignWin} color={col} />}
+        {split && splitAlign && <SplitAligned spikes={t} events={splitAlign.times} groups={split.groups} window={splitAlign.window} binS={design!.binS} />}</div>}
       {rates && <div className="fg-plot"><div className="pt">Rate over the session <span className="fg-dim">({sp.manifest.rateBinSeconds} s bins) · click to go there</span></div>
         <div onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); clock.seek(((e.clientX - r.left) / r.width) * sp.manifest.nRateBins * sp.manifest.rateBinSeconds); }}>
           <TimePlot v={rates} t0={0} dt={sp.manifest.rateBinSeconds} color={col} unit=" spk/bin" />

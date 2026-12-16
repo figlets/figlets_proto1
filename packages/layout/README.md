@@ -9,6 +9,8 @@ Theme and layout primitives (panels, split panes, tabs, a stage with overlays an
   <StageWithOverlays stage={<Scene3D>…</Scene3D>} topRight={<ShowMore elements={els} items={[…]} />} />
   <Panel title="Units" flush actions={<SettingsButton settings={view.settings} />}>…</Panel>
 </SplitPane>
+
+<BatchView run={run} link={(job) => `./?session=${job.id}`} />   // a BatchRun's progress
 ```
 
 Seen in: all examples. Every export, with props: [docs/catalog.md](../../docs/catalog.md#layout-theme-and-primitives).

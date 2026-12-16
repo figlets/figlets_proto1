@@ -5,16 +5,17 @@
 // Selection is separate: the focused unit (and an optional second one to compare), highlighted
 // everywhere. Order and colour are display settings (remembered); filters, hidden units and the
 // selection last for this visit only.
-import { Settings } from "@figlets/core";
+import { Settings, divergingRgb, sequentialRgb, rgbCss } from "@figlets/core";
 import type { RemoteH5 } from "@figlets/nwb";
-import type { Schema } from "./schema";
+import type { Schema, Fmt } from "./schema";
 import type { Units, Unit } from "./ephys";
 
 /** a built-in order, or "m:<column>" to order by any column of the units table */
 export type SortKey = "depth" | "rate" | "region" | "amplitude" | "quality" | "unit" | `m:${string}`;
 export type SpikeV = {
   display: "raster" | "heatmap"; laneHeight: number;
-  sortBy: string; colorBy: "region" | "probe" | "unit" | "white";
+  /** "region" | "probe" | "unit" | "white", or "m:<metric>" for a metric with a colour scale (see setComputedMetric) */
+  sortBy: string; colorBy: string;
   pointSize: number;
 };
 export type UnitFilter = { probes: string[]; regions: string[]; minQuality: number; search: string };
@@ -45,6 +46,8 @@ export class UnitView {
   selected: number[] = [];
   /** every per-unit column of the NWB units table, once loaded (see loadMetrics) */
   metrics = new Map<string, Metric>();
+  /** colour scales of metrics that units can be coloured by ("m:<key>"): computed metrics register one */
+  scales = new Map<string, { label: string; range: [number, number]; center?: number }>();
   /** number of units in the NWB units table (all sorted units, not just those in the spike data) */
   nSorted = 0;
   /** reverse the order (clicking the sorted column again); this visit only */
@@ -68,12 +71,17 @@ export class UnitView {
       { key: "sortBy", label: "Order by", type: "select", default: schema.defaults?.sortBy ?? "depth",
         options: () => [{ value: "depth", label: "Depth (per probe)" }, { value: "rate", label: "Firing rate" }, { value: "region", label: "Region" },
           { value: "amplitude", label: "Amplitude" }, ...(schema.columns.quality ? [{ value: "quality", label: Q.charAt(0).toUpperCase() + Q.slice(1).replace(/ score$/, "") }] : []), { value: "unit", label: "Unit number" },
-          ...[...this.metrics.keys()].map((k) => ({ value: `m:${k}`, label: k.replace(/_/g, " ") }))] },
+          ...[...this.metrics.keys()].map((k) => ({ value: `m:${k}`, label: schema.metrics[k]?.[1] ?? k.replace(/_/g, " ") }))] },
       { key: "colorBy", label: "Colour by", type: "select", default: schema.defaults?.colorBy ?? "region",
-        options: [{ value: "region", label: "Brain region" }, { value: "probe", label: "Probe" }, { value: "unit", label: "Unit" }, { value: "white", label: "None" }] },
+        options: () => [{ value: "region", label: "Brain region" }, { value: "probe", label: "Probe" }, { value: "unit", label: "Unit" }, { value: "white", label: "None" },
+          ...[...this.scales.entries()].map(([k, sc]) => ({ value: `m:${k}`, label: sc.label }))],
+        hint: "Analyses can add colour scales (e.g. a selectivity score: blue below its neutral value, orange above)." },
       { type: "heading", key: "h-3d", label: "Brain view" },
       { key: "pointSize", label: "Point size", type: "range", min: 0.3, max: 3, step: 0.1, default: 1, format: (v) => `${v.toFixed(1)}×` },
     ]);
+    // colour scales come from computed metrics, which exist only once an analysis has run in this visit:
+    // don't start out coloured by one (a remembered metric order just falls back to depth until it exists)
+    if (this.v.colorBy.startsWith("m:")) this.settings.set("colorBy", schema.defaults?.colorBy ?? "region");
     this.settings.onChange((k) => { if (k === "sortBy") this.sortReverse = false; if (k === "sortBy" || k === "colorBy") this.recompute(); });
     units.onChange(() => { if (units.ready) this.recompute(); });
   }
@@ -122,6 +130,27 @@ export class UnitView {
   sortBy(key: SortKey) {
     if (this.v.sortBy === key) { this.sortReverse = !this.sortReverse; this.recompute(); }
     else { this.sortReverse = false; this.settings.set("sortBy", key); }
+  }
+  /**
+   * Add a per-unit value computed in the app (e.g. a selectivity score), indexed by unit index: it
+   * becomes a metric like the units table's columns (shown in the details, sortable, a table column).
+   * With `scale`, units can also be coloured by it ("Colour by"); `center` makes the scale diverging.
+   */
+  setComputedMetric(key: string, byUnit: ArrayLike<number>, o: { label: string; group?: string; fmt?: Fmt; description?: string; scale?: { range: [number, number]; center?: number } }) {
+    const L = this.list, size = Math.max(this.nSorted, ...L.map((u) => u.row + 1), 0), values = new Float64Array(size).fill(NaN);
+    L.forEach((u, i) => { if (i < byUnit.length) values[u.row] = byUnit[i]; });
+    this.metrics.set(key, { key, numeric: true, values });
+    this.schema.metrics[key] = [o.group ?? "analysis", o.label, o.fmt ?? null, o.description ?? ""];
+    if (o.scale) this.scales.set(key, { label: o.label, ...o.scale }); else this.scales.delete(key);
+    this.recompute();
+  }
+  /** a unit's colour on a metric's scale (grey when it has no value) */
+  private metricColor(key: string, u: Unit): string | null {
+    const m = this.metrics.get(key), sc = this.scales.get(key); if (!m || !sc) return null;
+    const v = m.values[u.row] as number; if (typeof v !== "number" || v !== v) return "#5d6470";
+    const [lo, hi] = sc.range;
+    if (sc.center !== undefined) { const half = Math.max(sc.center - lo, hi - sc.center) || 1; return rgbCss(divergingRgb(Math.max(-1, Math.min(1, (v - sc.center) / half)), true)); }
+    return rgbCss(sequentialRgb((v - lo) / (hi - lo || 1)));
   }
   /** a unit's value for a metric (undefined until loaded) */
   metric(key: string, u: Unit): number | string | undefined { return this.metrics.get(key)?.values[u.row]; }
@@ -185,7 +214,8 @@ export class UnitView {
     this.order = m.order; this.rowOf = m.rowOf;
     this.shown = pick((u) => m.mask[u] === 1 && !this.hidden.has(u));
     const probes = this.probes;
-    this.color = L.map((u, i) => v.colorBy === "region" ? this.regionColor(u.beryl)
+    this.color = L.map((u, i) => v.colorBy.startsWith("m:") ? this.metricColor(v.colorBy.slice(2), u) ?? this.regionColor(u.beryl)
+      : v.colorBy === "region" ? this.regionColor(u.beryl)
       : v.colorBy === "probe" ? PROBE_COLORS[probes.indexOf(u.probe) % PROBE_COLORS.length]
       : v.colorBy === "unit" ? unitColor(i) : "#e8edf3");
     this.version++;

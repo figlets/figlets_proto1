@@ -38,7 +38,7 @@ Each is a Vite app in `examples/`, reading its data straight from DANDI. They ar
 | `units-dashboard` | DANDI:000232 (cross-modal selection task, ALM) | a 2D dashboard: trials, licks and raster on the timeline, units table, per-unit plots, population heatmap |
 | `auditory-cortex` | DANDI:000986 (passive tones, auditory cortex) | a head-fixed rig on a wheel; tones sound from the speaker; pupil, running, units |
 | `amygdala-sleep` | DANDI:000061 (Girardeau et al. 2017) | track and sleep box, phases, sleep states, ripples, LFP, hippocampal shanks flown in by ripple power, a link to Encore Science |
-| `ibl-session` | DANDI:000409 (IBL Brain-Wide Map) | the IBL task on the rig, brain with probes and units, probe view with raw voltage, video, Units panel |
+| `ibl-session` | DANDI:000409 (IBL Brain-Wide Map) | the IBL task on the rig, brain with probes and units, probe view with raw voltage, video, Units panel, trial analysis (PSTHs per region and condition, selectivity in the brain); a study view of every summarised session (`study.html`: which regions are selective for the stimulus, choice, feedback and block, every unit in the brain, links back to the sessions) and the in-browser batch job that builds it (`batch.html`) |
 
 ```
 npm run dev:gallery      # or dev:dashboard, dev:auditory, dev:amygdala, dev:ibl

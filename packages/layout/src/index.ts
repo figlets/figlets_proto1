@@ -6,3 +6,4 @@ export { Panel, SplitPane, Tabs, StageWithOverlays, Card, InfoButton, SettingsBu
 export { ShowMore, createElements, useElement, setElement, type Elements, type ElementItem, type QuickToggle } from "./show-more";
 export { tooltip, bindDomTips, renderTip, type TipContent, type TipAction } from "./tooltip";
 export { settingsPanel } from "./settings-panel";
+export { BatchView, useBatch, useKeepAwake, batchCsv, saveText, JOB_COLORS } from "./batch-view";

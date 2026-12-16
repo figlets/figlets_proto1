@@ -105,3 +105,43 @@ describe("stores", () => {
     expect(st.v.a).toBe(4); expect(seen).toEqual(["a"]);
   });
 });
+
+describe("BatchRun", async () => {
+  const { BatchRun, SkipJob } = await import("./batch");
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const make = (fail = new Set<string>()) => new BatchRun<{ n: number }>(async (ctx) => {
+    const s = ctx.stage("a", "first"); s.progress(0.5, "half"); await wait(5);
+    ctx.stage("b", "second");
+    if (ctx.job.id === "skip") throw new SkipJob("nothing to do");
+    if (fail.has(ctx.job.id)) throw new Error("boom");
+    ctx.bytes(100 * ctx.job.meta.n, 10);
+    return { status: "done", note: `n=${ctx.job.meta.n}` };
+  });
+  const finished = (r: { status: string }) => new Promise<void>((res) => { const h = setInterval(() => { if (r.status === "finished" || r.status === "paused") { clearInterval(h); res(); } }, 2); });
+  it("runs every item, recording stages, outcomes and bytes", async () => {
+    const r = make(new Set(["bad"]));
+    r.setJobs([{ id: "x", label: "X", meta: { n: 1 } }, { id: "skip", label: "S", meta: { n: 2 } }, { id: "bad", label: "B", meta: { n: 3 } }, { id: "c", label: "C", meta: { n: 4 }, status: "cached" }]);
+    r.start(); await finished(r);
+    expect(r.status).toBe("finished");
+    expect(r.counts()).toMatchObject({ done: 1, skipped: 1, failed: 1, cached: 1, pending: 0 });
+    expect(r.get("x")!.stages.map((s) => [s.id, s.status])).toEqual([["a", "done"], ["b", "done"]]);
+    expect(r.get("bad")!.stages.at(-1)!.status).toBe("failed");
+    expect(r.get("bad")!.error).toBe("boom");
+    expect(r.bytes).toEqual({ down: 100, up: 10 });
+    expect(r.eta()).toMatchObject({ basis: 1 });
+    r.retry(); expect(r.counts().pending).toBe(1);
+    r.start(); await finished(r);
+    expect(r.get("bad")!.attempts).toBe(2);
+  });
+  it("pauses after the item in progress, and stops at once", async () => {
+    const r = make();
+    r.setJobs(Array.from({ length: 5 }, (_, i) => ({ id: `j${i}`, label: `J${i}`, meta: { n: i } })));
+    r.start(); await wait(1); r.pause(); await finished(r);
+    expect(r.status).toBe("paused"); expect(r.counts()).toMatchObject({ done: 1, pending: 4 });
+    r.start(); await wait(1); r.stop(); await finished(r);
+    expect(r.counts()).toMatchObject({ done: 1, pending: 4 });
+    expect(r.get("j1")!.note).toMatch(/back in the queue/);
+    r.concurrency = 2; r.start(); await finished(r);
+    expect(r.status).toBe("finished"); expect(r.counts().done).toBe(5);
+  });
+});

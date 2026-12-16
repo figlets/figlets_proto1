@@ -21,7 +21,11 @@ export type SpikesByTimeInput = {
   onProgress?: (fraction: number, what: string) => void;
 };
 
-const tick = () => new Promise((r) => setTimeout(r, 0));
+// yield to the event loop through a message channel: unlike setTimeout, it isn't throttled to once a
+// second (or once a minute) when the tab is in the background, e.g. during a long batch job
+const ch = typeof MessageChannel !== "undefined" ? new MessageChannel() : null, waiting: (() => void)[] = [];
+if (ch) ch.port1.onmessage = () => waiting.shift()?.();
+const tick = () => new Promise<void>((r) => { if (ch) { waiting.push(r); ch.port2.postMessage(0); } else setTimeout(r, 0); });
 
 export async function computeSpikesByTime(o: SpikesByTimeInput): Promise<Map<string, Uint8Array>> {
   const { h5 } = o, prog = o.onProgress ?? (() => {});

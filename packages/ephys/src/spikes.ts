@@ -29,6 +29,8 @@ export class ChunkedSpikes extends Resource {
   maxChunks = 40;
 
   source: SpikeSource | null = null;
+  /** bytes fetched from the source URL so far (manifest, rates, chunks) */
+  bytesFetched = 0;
   private locate: SpikeLocator;
 
   /** `source`: a URL base (string) or a locator that finds or computes the files. */
@@ -43,7 +45,8 @@ export class ChunkedSpikes extends Resource {
     if ("files" in S) { const b = S.files.get(path); return b ? (b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer) : null; }
     const r = await fetch(`${S.baseUrl}/${path}`);
     if (!r.ok || (r.headers.get("content-type") ?? "").includes("html")) return null;
-    return r.arrayBuffer();
+    const b = await r.arrayBuffer(); this.bytesFetched += b.byteLength;
+    return b;
   }
 
   protected async doLoad() {
@@ -138,6 +141,34 @@ export class ChunkedSpikes extends Resource {
     // an attached set's spikes follow (each set is in time order; the two are not interleaved)
     if (this.extra) { const off = this.extra.off; n += this.extra.s.forEach(t0, t1, (t, u) => f(t, u + off), crossed); }
     return n;
+  }
+  /** One chunk of this set (attached set not included): resident, or fetched without caching it. */
+  async readChunk(k: number): Promise<SpikeChunk> {
+    const c = this.chunks.get(k); if (c) return c;
+    const buf = await this.file(`spikes/${k}.bin`);
+    if (!buf) throw new Error(`chunk ${k} missing`);
+    const n = new DataView(buf).getUint32(0, true), cs = this.manifest.chunkSeconds;
+    return { t0: k * cs, times: new Float32Array(buf, 4, n), units: new Uint16Array(buf, 4 + 4 * n, n) };
+  }
+  /**
+   * Visit every spike of this set (not an attached one) inside the given time intervals, chunk by
+   * chunk in time order, fetching `concurrency` chunks at a time (without filling the playhead cache).
+   * For analyses over the whole session, e.g. trial-aligned PSTHs of every unit.
+   */
+  async scan(intervals: [number, number][], f: (time: number, unit: number) => void, o: { concurrency?: number; onProgress?: (fraction: number) => void } = {}) {
+    await this.load(); if (!this.ready) throw new Error("no spike data");
+    const M = this.manifest, cs = M.chunkSeconds, need = new Set<number>();
+    for (const [a, b] of intervals) for (let k = Math.max(0, Math.floor(a / cs)); k <= Math.min(M.nChunks - 1, Math.floor(b / cs)); k++) need.add(k);
+    const ks = [...need].sort((a, b) => a - b), conc = o.concurrency ?? 6;
+    const pending = new Map<number, Promise<SpikeChunk>>();
+    let next = 0; const fill = () => { while (next < ks.length && pending.size < conc) { const k = ks[next++]; pending.set(k, this.readChunk(k)); } };
+    for (let i = 0; i < ks.length; i++) {
+      fill();
+      const c = await pending.get(ks[i])!; pending.delete(ks[i]);
+      for (let j = 0; j < c.times.length; j++) f(c.t0 + c.times[j], c.units[j]);
+      o.onProgress?.((i + 1) / ks.length);
+    }
+    return ks.length;
   }
   /** Spike count of unit u in the rate bin containing t (from the overview matrix). */
   rateAt(u: number, t: number): number {

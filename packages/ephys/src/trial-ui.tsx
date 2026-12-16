@@ -1,0 +1,240 @@
+// The trial analysis panel: population PSTHs per brain region, a heatmap of every shown unit's PSTH,
+// and selectivity tests (ROC area per unit), from a TrialPsth; plus trial-by-trial rasters (one unit
+// in every trial, every unit in one trial; see trial-rasters.tsx). It works on the units the UnitView
+// shows (filter them in the Units panel), and feeds back into it: selectivity scores become unit
+// metrics (sortable, a colour scale for the brain and the raster), clicking a unit focuses it.
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useResource } from "@figlets/core";
+import { Heatmap, Histogram, PsthLines, quantileRange, smooth } from "@figlets/plots";
+import { useUnitView } from "./units-ui";
+import type { UnitView } from "./unit-view";
+import { NORMALIZE, regionPsths, type Normalize, type TrialPsth, type TrialDesign } from "./trials";
+import { UnitTrialRaster, TrialUnitRaster } from "./trial-rasters";
+import type { Unit } from "./ephys";
+import "./units-ui.css";
+
+const ALPHA = 0.01;
+const pFmt = (p: number) => (p !== p ? "—" : p < 1e-4 ? p.toExponential(0) : p.toPrecision(2));
+
+/** Register each contrast's ROC area and p as unit metrics (once the PSTHs are ready). */
+export function useSelectivityMetrics(psth: TrialPsth, view: UnitView) {
+  const st = useResource(psth, false);
+  useEffect(() => {
+    if (!st.ready || !view.list.length) return;
+    for (const c of psth.design?.contrasts ?? []) {
+      const s = psth.selectivity(c.id); if (!s) continue;
+      view.setComputedMetric(`p_${c.id}`, s.p, { label: `p: ${c.label}`, fmt: pFmt, description: `Mann–Whitney p of ${c.label} (${c.a.label} vs ${c.b.label})` });
+      view.setComputedMetric(`auc_${c.id}`, s.auc, { label: c.label, fmt: (x) => x.toFixed(2), scale: { range: [0.3, 0.7], center: 0.5 },
+        description: `ROC area of the spike counts, ${c.a.label} vs ${c.b.label}: 0.5 = no difference, above = more spikes for ${c.a.label}. ${c.description ?? ""}` });
+    }
+  }, [st.ready, view.list.length, psth, view]);
+}
+
+type Tab = "regions" | "heatmap" | "selectivity" | "unit" | "trial";
+const TABS: [Tab, string, string][] = [
+  ["regions", "Regions", "Population PSTHs per brain region"], ["heatmap", "Heatmap", "Every unit's PSTH"], ["selectivity", "Selectivity", "Which units tell the conditions apart"],
+  ["unit", "Unit raster", "The focused unit's spikes in every trial"], ["trial", "Trial raster", "Every unit's spikes in the trial at the playhead"],
+];
+
+/**
+ * The panel. `regionColor` colours region names; `onUnit` is called when a unit is picked in the
+ * heatmap (after focusing it); `onColorBy` after "Colour units by this" (e.g. to show the brain);
+ * `onShowRaw` adds a "Raw voltage here" button to the rasters (e.g. open the probe view's raw voltage).
+ * The rasters need only the `design` (default: the PSTH set's, once it starts loading) and the spikes.
+ */
+export function TrialAnalysisPanel({ psth, view, design, regionColor = () => "#9fb3c8", onUnit, onColorBy, onShowRaw, initialTab, initialContrast }: {
+  psth: TrialPsth; view: UnitView; design?: TrialDesign; regionColor?: (region: string) => string; onUnit?: (u: Unit) => void; onColorBy?: (key: string) => void; onShowRaw?: () => void;
+  /** the tab to open on (e.g. from a link): regions, heatmap, selectivity, unit or trial */
+  initialTab?: string;
+  /** the selectivity test shown first (a contrast id of the design) */
+  initialContrast?: string;
+}) {
+  const st = useResource(psth, false), V = useUnitView(view), D = design ?? psth.design;
+  useSelectivityMetrics(psth, view);
+  const [tab, setTab] = useState<Tab>(() => (TABS.some(([t]) => t === initialTab) ? (initialTab as Tab) : "regions"));
+  const units = V.shown.order.map((i) => V.list[i]).filter((u) => u && (!st.ready || u.index < psth.nUnits));
+  const needsPsth = tab === "regions" || tab === "heatmap" || tab === "selectivity";
+  return (
+    <div className="fg-units" style={{ overflow: "hidden" }}>
+      <div className="fg-units-filters">
+        {TABS.filter(([t]) => D || (t !== "unit" && t !== "trial")).map(([t, l, h]) => <button key={t} title={h} className={`fg-chip${tab === t ? " on" : ""}`} onClick={() => setTab(t)}>{l}</button>)}
+        <span style={{ flex: 1 }} />
+        <span className="fg-dim" title="The units shown in the Units panel (filter them there)">{units.length} of {V.list.length} units</span>
+      </div>
+      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "6px 8px" }}>
+        {needsPsth && !st.ready && <Status psth={psth} />}
+        {st.ready && tab === "regions" && <Regions psth={psth} view={view} units={units} regionColor={regionColor} />}
+        {st.ready && tab === "heatmap" && <Population psth={psth} view={view} units={units} onUnit={onUnit} />}
+        {st.ready && tab === "selectivity" && <Selectivity psth={psth} view={view} units={units} regionColor={regionColor} onColorBy={onColorBy} initial={initialContrast} />}
+        {D && tab === "unit" && <UnitTrialRaster design={D} ephys={psth.ephys} view={view} onShowRaw={onShowRaw} />}
+        {D && tab === "trial" && <TrialUnitRaster design={D} ephys={psth.ephys} view={view} onShowRaw={onShowRaw} />}
+        {needsPsth && st.ready && <div className="fg-dim" style={{ fontSize: 11, marginTop: 8 }}>{psth.origin === "cache" ? "From the shared cache." : psth.detail}</div>}
+      </div>
+    </div>
+  );
+}
+
+function Status({ psth }: { psth: TrialPsth }) {
+  const st = useResource(psth, false);
+  return (
+    <div className="fg-dim" style={{ lineHeight: 1.5, fontSize: 12 }}>
+      {st.status === "loading" || st.status === "idle" ? <>Preparing the trial PSTHs… {psth.detail ?? ""} {st.progress ? `${Math.round(st.progress * 100)}%` : ""}</>
+        : st.status === "absent" ? <>This session's trial PSTHs aren't in the shared cache yet. Your browser can compute them{psth.cost ? ` (it ${psth.cost}; once they're computed the analysis is instant)` : ""}.
+          With an upload key (see the header), the result is shared to the cache, so nobody has to compute it again.
+          <div style={{ marginTop: 8 }}><button onClick={() => psth.computeHere()}>Compute in my browser</button></div></>
+        : <>Could not prepare the trial PSTHs: {st.error}</>}
+    </div>
+  );
+}
+
+/** split and normalisation pickers (shared by the tabs) */
+function useControls(psth: TrialPsth) {
+  const D = psth.design!;
+  const [split, setSplit] = useState(D.splits[0]?.id ?? "");
+  const [norm, setNorm] = useState<Normalize>("z");
+  const S = D.splits.find((s) => s.id === split) ?? D.splits[0], A = D.alignments.find((a) => a.id === S?.align);
+  const ui = (extra?: ReactNode) => (
+    <div className="fg-row" style={{ gap: 6, flexWrap: "wrap", marginBottom: 6, fontSize: 12 }}>
+      <select value={S?.id} onChange={(e) => setSplit(e.target.value)} title={S?.description}>
+        {D.alignments.map((a) => <optgroup key={a.id} label={a.label}>{D.splits.filter((s) => s.align === a.id).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>)}
+      </select>
+      <select value={norm} onChange={(e) => setNorm(e.target.value as Normalize)} title={NORMALIZE.find((n) => n.value === norm)?.hint}>
+        {NORMALIZE.map((n) => <option key={n.value} value={n.value} title={n.hint}>{n.label}</option>)}
+      </select>
+      {extra}
+    </div>
+  );
+  return { S, A, norm, ui, unit: NORMALIZE.find((n) => n.value === norm)!.unit };
+}
+
+function Regions({ psth, view, units, regionColor }: { psth: TrialPsth; view: UnitView; units: Unit[]; regionColor: (r: string) => string }) {
+  const { S, A, norm, ui, unit } = useControls(psth);
+  const [same, setSame] = useState(true), [minUnits, setMinUnits] = useState(3);
+  const regs = useMemo(() => (S ? regionPsths(psth, units, S.id, norm, { minUnits }) : []), [psth, units, S, norm, minUnits]);
+  const yRange = useMemo<[number, number] | undefined>(() => {
+    if (!same || !regs.length) return undefined;
+    let lo = Infinity, hi = -Infinity; for (const r of regs) for (const t of r.traces) for (let i = 0; i < t.mean.length; i++) { lo = Math.min(lo, t.mean[i] - (t.sem?.[i] ?? 0)); hi = Math.max(hi, t.mean[i] + (t.sem?.[i] ?? 0)); }
+    return lo < hi ? [norm === "hz" ? 0 : lo, hi] : undefined;
+  }, [regs, same, norm]);
+  if (!S || !A) return null;
+  return (
+    <div>
+      {ui(<>
+        <label className="fg-chip" title="One y axis for every region, to compare their sizes"><input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} /> same scale</label>
+        <select value={minUnits} onChange={(e) => setMinUnits(+e.target.value)} title="Regions with fewer of the shown units are left out">{[1, 3, 5, 10].map((n) => <option key={n} value={n}>≥ {n} units</option>)}</select>
+      </>)}
+      <div className="fg-dim" style={{ fontSize: 11, marginBottom: 6 }}>{S.description ?? S.label}. Mean across each region's units ± SEM across units; 0 = {A.label.toLowerCase()}.</div>
+      {!regs.length && <div className="fg-dim">No region has {minUnits} or more of the shown units.</div>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 8 }}>
+        {regs.map((r) => (
+          <div key={r.region} className="fg-card" style={{ padding: "4px 6px" }}>
+            <div className="fg-row" style={{ gap: 6, fontSize: 12 }}>
+              <b style={{ color: regionColor(r.region) }}>{r.region}</b><span className="fg-dim">{r.units.length} units</span><span style={{ flex: 1 }} />
+              <a href="#" title="Show only this region's units (in every view)" onClick={(e) => { e.preventDefault(); view.setFilter({ regions: [r.region] }); }}>only these</a>
+            </div>
+            <PsthLines traces={r.traces} t0={A.window[0]} binS={psth.binS} unit={unit} zero={norm !== "hz"} yRange={yRange} height={110} legend={false} />
+          </div>
+        ))}
+      </div>
+      {regs.length > 0 && <Legend traces={regs[0].traces} />}
+    </div>
+  );
+}
+
+function Legend({ traces }: { traces: { label: string; color: string; n?: number }[] }) {
+  return <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: 11, marginTop: 6 }} className="fg-dim">
+    {traces.map((t) => <span key={t.label}><span style={{ display: "inline-block", width: 12, height: 2, background: t.color, verticalAlign: "middle", marginRight: 4 }} />{t.label}{t.n != null ? ` (${t.n} trials)` : ""}</span>)}
+  </div>;
+}
+
+function Population({ psth, view, units, onUnit }: { psth: TrialPsth; view: UnitView; units: Unit[]; onUnit?: (u: Unit) => void }) {
+  const { S, A, norm, ui } = useControls(psth);
+  const V = useUnitView(view);
+  const [group, setGroup] = useState(""), [sort, setSort] = useState<"view" | "peak" | "trough">("peak");
+  const G = S?.groups.find((g) => g.id === group) ?? S?.groups[0];
+  const M = useMemo(() => {
+    if (!S || !G || !A) return null;
+    const rows = units.map((u) => ({ u, v: smooth(psth.normalized(S.id, G.id, u.index, norm)!, 1) }));
+    const post0 = Math.max(0, Math.round(-A.window[0] / psth.binS));   // first bin at or after the event
+    const peakAt = (v: Float64Array, sign: number) => { let b = post0, m = -Infinity; for (let i = post0; i < v.length; i++) if (sign * v[i] > m) { m = sign * v[i]; b = i; } return b; };
+    if (sort !== "view") rows.sort((a, b) => peakAt(a.v, sort === "peak" ? 1 : -1) - peakAt(b.v, sort === "peak" ? 1 : -1));
+    const nb = rows[0]?.v.length ?? 0, data = new Float32Array(rows.length * nb);
+    rows.forEach((r, i) => data.set(r.v, i * nb));
+    const [lo, hi] = quantileRange(data, 0.02), m = Math.max(Math.abs(lo), Math.abs(hi)) || 1;
+    return { rows, data, nb, range: (norm === "hz" ? [0, hi] : [-m, m]) as [number, number] };
+  }, [psth, units, S, G, A, norm, sort]);
+  if (!S || !A || !G || !M) return null;
+  const sel = V.selected[0], hiRow = M.rows.findIndex((r) => r.u.index === sel);
+  return (
+    <div>
+      {ui(<>
+        {S.groups.length > 1 && <select value={G.id} onChange={(e) => setGroup(e.target.value)}>{S.groups.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}</select>}
+        <select value={sort} onChange={(e) => setSort(e.target.value as any)}>
+          <option value="peak">order by time of peak</option><option value="trough">order by time of dip</option><option value="view">order as in the Units panel</option>
+        </select>
+      </>)}
+      <div className="fg-dim" style={{ fontSize: 11, marginBottom: 4 }}>One row per unit ({G.label}, {psth.nTrials(S.id, G.id)} trials); left strip: the unit's colour. {norm === "hz" ? "Brighter = higher rate" : "Orange above baseline, blue below"} ({M.range[0].toPrecision(2)} to {M.range[1].toPrecision(2)}). Click a row to focus the unit.</div>
+      <Heatmap data={M.data} rows={M.rows.length} cols={M.nb} height={Math.max(160, Math.min(560, M.rows.length * 3))} range={M.range} diverging={norm !== "hz"}
+        rowColors={M.rows.map((r) => V.color[r.u.index])} xMarks={[-A.window[0] / (A.window[1] - A.window[0])]} highlight={hiRow}
+        onPickRow={(i) => { const u = M.rows[i]?.u; if (u) { view.focus(u.index); onUnit?.(u); } }} />
+      <div className="fg-row fg-dim" style={{ fontSize: 10.5, paddingLeft: 6 }}><span>{A.window[0] * 1000} ms</span><span style={{ flex: 1, textAlign: "center" }}>0 = {A.label.toLowerCase()}</span><span>+{A.window[1] * 1000} ms</span></div>
+    </div>
+  );
+}
+
+function Selectivity({ psth, view, units, regionColor, onColorBy, initial }: { psth: TrialPsth; view: UnitView; units: Unit[]; regionColor: (r: string) => string; onColorBy?: (key: string) => void; initial?: string }) {
+  const D = psth.design!, C = D.contrasts ?? [];
+  const V = useUnitView(view);
+  const [cid, setCid] = useState((C.find((c) => c.id === initial) ?? C[0])?.id ?? "");
+  const c = C.find((x) => x.id === cid) ?? C[0];
+  const s = c ? psth.selectivity(c.id) : null;
+  const stats = useMemo(() => {
+    if (!c || !s) return null;
+    const by = new Map<string, { n: number; up: number; down: number }>();
+    let up = 0, down = 0;
+    for (const u of units) {
+      const r = by.get(u.beryl || "(no region)") ?? { n: 0, up: 0, down: 0 }; r.n++;
+      if (s.p[u.index] < ALPHA) { if (s.auc[u.index] > 0.5) { r.up++; up++; } else { r.down++; down++; } }
+      by.set(u.beryl || "(no region)", r);
+    }
+    return { up, down, regions: [...by.entries()].filter(([, r]) => r.n >= 3).sort((a, b) => (b[1].up + b[1].down) / b[1].n - (a[1].up + a[1].down) / a[1].n) };
+  }, [c, s, units]);
+  if (!C.length) return <div className="fg-dim">This design has no selectivity tests.</div>;
+  if (!c || !s || !stats) return null;
+  const w = D.windows.find((x) => x.id === c.window), a = w && D.alignments.find((x) => x.id === w.align);
+  const key = `auc_${c.id}`, coloured = V.v.colorBy === `m:${key}`;
+  return (
+    <div>
+      <div className="fg-row" style={{ gap: 6, flexWrap: "wrap", marginBottom: 6, fontSize: 12 }}>
+        <select value={c.id} onChange={(e) => setCid(e.target.value)}>{C.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>
+        <button className={coloured ? "on" : ""} onClick={() => { view.settings.set("colorBy", coloured ? "region" : `m:${key}`); if (!coloured) onColorBy?.(key); }}
+          title="Colour the units in every view (brain, probe view, raster, tables) by their ROC area: orange = more spikes for the first group, blue = fewer">{coloured ? "Colour by region" : "Colour units by this"}</button>
+        <button onClick={() => view.sortBy(`m:${key}`)} title="Order the units by this ROC area (click again to reverse)">Sort units</button>
+      </div>
+      <div className="fg-dim" style={{ fontSize: 11.5, lineHeight: 1.45, marginBottom: 6 }}>
+        Spike counts {w && a ? <>{w.range[0] * 1000} to {w.range[1] * 1000} ms from {a.label.toLowerCase()}</> : null}, <b style={{ color: c.a.color }}>{c.a.label}</b> ({c.a.trials.length} trials) vs <b style={{ color: c.b.color }}>{c.b.label}</b> ({c.b.trials.length}).
+        ROC area per unit (Mann–Whitney); p &lt; {ALPHA} counts as selective, without correction for the number of units. {c.description ?? ""}
+      </div>
+      <div style={{ fontSize: 12.5, marginBottom: 4 }}>
+        <b>{stats.up + stats.down}</b> of {units.length} shown units selective ({((100 * (stats.up + stats.down)) / Math.max(1, units.length)).toFixed(0)}%):{" "}
+        <span style={{ color: c.a.color }}>{stats.up} more for {c.a.label}</span>, <span style={{ color: c.b.color }}>{stats.down} more for {c.b.label}</span>
+        <span className="fg-dim"> · chance ≈ {(ALPHA * 100).toFixed(0)}%</span>
+      </div>
+      <div className="fg-plot"><div className="pt">ROC area of the shown units <span className="fg-dim">(0 to 1; 0.5 = no difference)</span></div>
+        <Histogram values={Float64Array.from(units.map((u) => s.auc[u.index]).filter((x) => x === x))} range={[0, 1]} nBins={40} height={70} /></div>
+      <div className="fg-plot"><div className="pt">By region <span className="fg-dim">(≥ 3 shown units; bar: fraction selective, coloured by direction)</span></div>
+        <table style={{ width: "100%", fontSize: 11.5, borderCollapse: "collapse" }}><tbody>
+          {stats.regions.map(([r, x]) => (
+            <tr key={r} style={{ cursor: "pointer" }} title="Show only this region's units" onClick={() => view.setFilter({ regions: [r] })}>
+              <td style={{ color: regionColor(r), whiteSpace: "nowrap", paddingRight: 6 }}>{r}</td>
+              <td className="fg-dim" style={{ textAlign: "right", paddingRight: 6 }}>{x.up + x.down}/{x.n}</td>
+              <td style={{ width: "60%" }}><div style={{ display: "flex", height: 8, background: "rgba(255,255,255,0.05)", borderRadius: 2 }}>
+                <div style={{ width: `${(100 * x.up) / x.n}%`, background: c.a.color }} /><div style={{ width: `${(100 * x.down) / x.n}%`, background: c.b.color }} />
+              </div></td>
+            </tr>
+          ))}
+        </tbody></table>
+      </div>
+    </div>
+  );
+}

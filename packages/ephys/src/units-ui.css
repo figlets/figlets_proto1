@@ -3,9 +3,6 @@
 .fg-units-empty { padding: 12px; font-size: 12px; }
 .fg-units-filters, .fg-units-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 6px 8px; border-bottom: 1px solid var(--fg-line); }
 .fg-units-filters input[type=search] { flex: 1 1 140px; min-width: 0; }
-.fg-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px !important; padding: 1px 8px !important; border-radius: 10px !important; cursor: pointer; }
-.fg-chip.on { background: rgba(127,178,255,0.2) !important; border-color: rgba(127,178,255,0.55) !important; }
-.fg-chip input { margin: 0; accent-color: var(--fg-focus); }
 .fg-units-cols { position: relative; }
 .fg-units-cols summary { list-style: none; cursor: pointer; font-size: 12px; padding: 2px 8px; border: 1px solid var(--fg-line); border-radius: 6px; background: rgba(255,255,255,0.06); }
 .fg-units-cols summary::after { content: " ▾"; }

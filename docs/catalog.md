@@ -36,6 +36,9 @@ Conventions that hold everywhere:
 | `ChunkedChannels` | streamed multi-channel signal: `setChannels`, `labels`, `fs`, `chunkAt(t)` | |
 | `bisectLeft/Right`, `fmtTime(s, digits)` | helpers | |
 | `categoricalColor(name)`, `PALETTE` | colours | |
+| `divergingRgb(x, light)`, `sequentialRgb(x)`, `rgbCss` | colour scales for the dark theme: diverging for x in [−1, 1] (dark neutral for heatmaps, `light` for points), sequential for [0, 1] | |
+| `BatchRun<M>(work, {afterJob, onFinish})` | a batch job over many items in the browser (e.g. every session of a dataset): `setJobs`, `start`, `pause` (after the items in progress), `stop` (abort; they go back to the queue), `retry`, `concurrency`; per item `status`, `stages` (with progress and detail), bytes down/up, `note`/`error`, attempts; `log`, `counts()`, `elapsed`, `eta()`, `activity`. `work(ctx)` reports through `ctx.stage(id, label)` → `progress/detail/done/skip`, `ctx.bytes`, `ctx.log`, `ctx.signal`, and returns `{status: "done" \| "cached" \| "skipped", note}`; throw `SkipJob(why)` to skip | show it with `<BatchView>` |
+| `fmtDuration(ms)`, `fmtBytes(b)` | "4 min 05 s", "3.4 MB" | |
 
 ## nwb: NWB on DANDI
 
@@ -58,7 +61,10 @@ Conventions that hold everywhere:
 
 | Export | What |
 |---|---|
-| `cache`, `UploadTask` | read precomputed sets (e.g. spikes sorted by time) from the shared public bucket; compute-and-upload with a key |
+| `cache`, `UploadTask(id, label, prefix, files, ttlDays?)` | read precomputed sets (e.g. spikes sorted by time) from the shared public bucket; upload a set with a key (as a Resource: `bytesUploaded`, `totalBytes`, `alreadyThere`, `expiresAt`). Sets expire (the service's default lifetime, or `ttlDays` up to its maximum) |
+| `DerivedSet(id, label, {prefix, compute, cost, uploadLabel, computeWithoutKey, share})` | a Resource for any heavy derived result: loads it from the cache; if missing, computes it here and shares it when there's an upload key, or stays `absent` until `computeHere()` (computed, not shared). `computeWithoutKey` computes without asking; `share: false` never uploads (a dry run). `file(path)`, `json(path)`, `origin`, `onUpload`, `retry()`, `bytesFetched`, `cachePrefix`. Subclass it and override `prefix()`, `compute()`, `parse()` (see `TrialPsth`) |
+| `latestGeneration(gen => prefix)` | the newest of a set re-published under numbered prefixes (sets can't be replaced), e.g. a study index rebuilt as sessions are added; copes with the oldest having expired |
+| `readSet(prefix, paths)` | every file of a committed set (null if missing) |
 | `useUploadKey()`, `<UploadKeyLink onSaved>` | "Add an upload key" link and dialog (the person types their own key) |
 
 ## layout: theme and primitives
@@ -77,6 +83,7 @@ Importing `@figlets/layout` loads the theme; put `class="fg-root"` on `<body>`.
 | `<LoadingList resources>` | progress of what is loading; fades when done | all |
 | `<ShowMore elements items>` + `createElements`, `useElement`, `setElement` | opt-in parts with sizes; switching one on loads its `resources`; `settings`, `quick` toggles (array or function), `note`, `unavailable` | auditory-cortex |
 | `useDomTips()` | enables `data-tip` tooltips on any element | all |
+| `<BatchView run link controls empty>` | a `BatchRun`'s progress: start / pause / stop / retry, a status bar with counts (click to filter), elapsed, time left, bytes moved, each item in progress with its stages, a table of every item (expand for its stages and log), the log (filter, follow, copy). While running it keeps the screen awake where allowed, asks before the page is closed and warns when the tab is hidden. `batchCsv(run)` + `saveText(name, text)` for a report | ibl-session batch.html |
 | `tooltip`, `TipContent` (`{title, rows, note, color, actions}` or a string) | the shared tooltip | |
 
 ## timeline
@@ -103,9 +110,16 @@ All take plain arrays and size to their container's width.
 | `<TimePlot v t0 dt range playhead>` | a signal with a live playhead |
 | `<EventAligned spikes events window nBins>` | raster + PSTH around events |
 | `<Correlogram a b binS windowS>` | auto- (b omitted) or cross-correlogram, refractory shading |
-| `<Bars>`, `<Histogram values nBins>`, `<Scatter x y colors onPick>`, `<Heatmap data rows cols>` | |
+| `<SplitAligned spikes events groups window binS>` | one spike train around a per-trial event (NaN = none), trials split into groups `{label, color, trials}`: raster grouped by condition over a PSTH per group (mean ± SEM, smoothed) |
+| `<RowRaster rows range rowHeight marks highlight groupWidth axis overlay onPick>` (+ `<TimeAxis>`) | one row per item (every trial of a unit, every unit in a trial): ticks per spike, a colour strip, group labels in a left margin (rows' `group`), per-row marks, labelled lines across rows, group separators, hover titles, a time axis that sticks to the bottom of the scrolling box (`axis`); `overlay` redraws every frame (playhead), `onPick(row, x)` for click-to-seek. Grows with the rows: put it in a scrolling box |
+| `<PsthLines traces t0 binS unit yRange zero bands>` | lines with SEM bands on time axes (`Trace = {label, color, mean, sem, n}`), event marks, legend; small multiples share `yRange` |
+| `<Bars>`, `<Histogram values nBins>`, `<Scatter x y colors onPick>` | |
+| `<Heatmap data rows cols range diverging rowColors xMarks highlight onPickRow>` | a matrix as an image: per-row, global or fixed range, diverging map about 0, a colour strip per row, click to pick a row |
 | `<CanvasPlot draw height live>` | your own drawing (`live`: redrawn every frame) |
 | `psth`, `alignedRows`, `correlogram`, `isiViolationFraction`, `histogram`, `quantileRange` | the statistics |
+| `alignedCounts(spikes, events, pre, post, binS)`, `trialMean(counts, nBins, binS, trials)`, `smooth(v, σ)` | per-trial binned counts around per-trial events; mean rate ± SEM over a group of trials; Gaussian smoothing |
+| `mannWhitney(a, b)` → `{auc, p}` | ROC area and two-sided p (normal approximation, tie-corrected), e.g. for selectivity |
+| `binomialSf(k, n, p)` | P(X ≥ k) for a binomial, exact: e.g. are more of a region's units selective than the α expected by chance? |
 
 ## scene3d: 3D with react-three-fiber
 
@@ -141,13 +155,24 @@ Register channels with readable labels at startup; pass `channels` to list only 
 | Export | What | Missing data |
 |---|---|---|
 | `EphysSchema` | where a dataset keeps probes and units and what columns mean: `key`, `columns` (`probe`, `probeRef`, `region`, `depth`, `rate`…), `sets.main` (+ `other`), `layout` (site positions when the file has none, with `layoutNote`), `computeWithoutKey`, `defaults`, `text`, `metrics` | |
-| `EphysData(session, schema)` | `probes`, `units`, `spikes` (time-sorted, from the shared cache or computed in the browser), `checkSpikesCached`, `retryDerived` | spikes `absent` with a note when not cached and not computable |
+| `EphysData(session, schema)` | `probes`, `units`, `spikes` (time-sorted, from the shared cache or computed in the browser), `checkSpikesCached`, `retryDerived`; `spikesPolicy` "memory" / "share" for batch jobs (compute when missing, keep in memory / also share) | spikes `absent` with a note when not cached and not computable |
 | `UnitView(units, regionColor, h5, schema)` / `useUnitView` | which units are shown, order, colours, filter, focus/selection; `settings` | |
 | `<UnitsTable view ephys>` | filter, columns, sort, show checkboxes (Shift-range), focus | "units load with the spikes" |
-| `<UnitDetails view ephys alignTo onShowInScene>` | metrics, auto/cross-correlogram, event-aligned raster + PSTH, rate over the session (click to seek) | |
+| `<UnitDetails view ephys alignTo design onShowInScene>` | metrics, auto/cross-correlogram, event-aligned raster + PSTH (or, with a `TrialDesign`, split by condition: raster per group + a PSTH per group), rate over the session (click to seek) | |
+| `view.setComputedMetric(key, byUnit, {label, fmt, scale})` | add a per-unit value computed in the app: shown in the details, a table column, sortable; with `scale: {range, center}` also a "Colour by" option (`colorBy: "m:<key>"`), diverging when `center` is set | |
 | `makeEphysLanes(ephys, view, showUnit)` | raster/heatmap lane | |
 | `spikeTrain(ephys, row)`, `useSpikeTrain` | one unit's spike times | |
 | `AlignEvents` | `{id, label, times(), load()}` for `UnitDetails` | |
+| `TrialDesign` | the app's description of a trial analysis: `alignments` (per-trial times + window), `splits` (groups of trials per alignment), `windows` (response windows to count), `contrasts` (two groups compared in a window), `baseline`, `binS`, `bounds` (trial start/stop, for the trial at the playhead) | |
+| `trialAt(design, t)`, `trialSpan(design, k)`, `trialLabels(design, k)` | the trial at a time, a trial's span (covering its events), what it was ("right stimulus · 25% · correct") | |
+| `<UnitTrialRaster design ephys view onShowRaw>` | the focused unit in every trial: aligned to a chosen event (only it is drawn; the other events are in the hover text), grouped by any split, sorted by trial or by when another event happened, the trial at the playhead outlined; click pauses the clock at that moment | "focus a unit" |
+| `<TrialUnitRaster design ephys view onShowRaw>` | every shown unit in the trial at the playhead (follows the clock; ‹ › step), aligned to a chosen event; click pauses there and focuses the unit | spikes load chunk by chunk |
+| `TrialPsth(ephys, () => design)` | every unit's mean rate per group around each alignment, plus each trial's counts per window, in one pass over the spike chunks (`ChunkedSpikes.scan`); a `DerivedSet` in the shared cache, keyed by the session, unit set and a hash of the design. `rate`, `normalized(…, "hz" \| "delta" \| "z")`, `baseline()`, `selectivity(contrast)` → ROC area and p per unit | needs the spikes; `absent` until cached or computed (`computeHere()`) |
+| `<TrialAnalysisPanel psth view design regionColor onUnit onColorBy onShowRaw initialTab initialContrast>` | tabs Regions, Heatmap, Selectivity (need the PSTH set) and Unit raster, Trial raster (need only the design and spikes; `onShowRaw` adds a "Raw voltage here" button, e.g. to open the probe view). For the shown units: population PSTHs per brain region (small multiples, any split, normalisation), a heatmap of every unit (sorted by peak/dip time), selectivity per contrast (fraction per region, ROC histogram, colour/sort units by it). Registers the ROC areas and p as unit metrics (`useSelectivityMetrics`) | a "Compute in my browser" button when not cached |
+| `regionPsths(psth, units, split, normalize)` | the per-region population PSTHs, for your own layout | |
+| `summarizeTrialPsth(psth, units, {session, splits, region})` | a session's summary for a study-wide analysis (~150 kB): per unit its row, probe, region, position, rate, baseline and each test's ROC area and p; per region the sums of its units' z-scored PSTHs per condition (`summary.json`, `regions.bin`); `parseSummary`, `summaryTrace` | |
+| `buildStudyIndex({base, add, generation})`, `StudyIndex` | pools the summaries of many sessions into one index (`index.json`, `units.bin`, `regions.bin`), incrementally on top of the previous one. `StudyIndex.fromFiles`: `cols` (every unit, as typed columns), `unit(i)`, `trace(regions, condition)` (pooled mean ± SEM over units), `regionRows({alpha, group, keep})` (per region or division: units passing each test, the fraction, a binomial test against α) | |
+| `AtlasMapLayer(atlas, pos, scale)` | the brain outline with a point per unit (IBL-Bregma µm), e.g. every unit of a study: `setPoints(ras, colors)`, `setColors`, `pointTip(i)` (hover info with buttons), `center()` | serve the atlas |
 | `<Brain>` or `BrainLayer(probes, atlasBase, placement)` | probes in the Allen atlas with their regions; `regionColor`, `rasToWorld`, `center()` | needs channel coordinates; serve the atlas (tools/build_atlas.py) |
 | `<Spikes3D ephys view brain>` | units in the brain flashing and clicking as they spike | |
 | `<ProbeView ephys view signal placement probeLabel initialShown visible onLayer>` + `probeViewFrame(pv)` | probes upright, spikes and/or a signal flying in; `pv.settings`, `pv.probeToggles()` for `ShowMore` | site positions from the file or `schema.layout` |

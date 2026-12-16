@@ -22,6 +22,12 @@ export class EphysData {
   spikesCache: "unknown" | "checking" | "cached" | "missing" = "unknown";
   /** called when a computed set starts uploading to the shared cache (show it in the loading panel) */
   onUpload: ((t: UploadTask) => void) | null = null;
+  /**
+   * What to do when the main spike set isn't in the shared cache: "default" computes and shares it
+   * only with an upload key; "memory" computes it here and keeps it in memory (never uploads);
+   * "share" computes it and shares it if there's a key (else keeps it in memory). Batch jobs set it.
+   */
+  spikesPolicy: "default" | "memory" | "share" = "default";
 
   constructor(readonly session: NwbSession, schema: EphysSchema) {
     this.schema = resolveSchema(schema);
@@ -111,9 +117,10 @@ export class EphysData {
     if (other && !this.computeOther) { r.detail = undefined; r.absentNote = "not prepared yet"; return null; }
     // everything goes through the shared cache: compute here only for someone who can share it
     // (or, for datasets that allow it, compute here without sharing)
-    if (!getStoredUploadKey() && this.schema.computeWithoutKey) {
+    const policy = other ? "default" : this.spikesPolicy;
+    if (policy === "memory" || (policy === "share" && !getStoredUploadKey()) || (!getStoredUploadKey() && this.schema.computeWithoutKey)) {
       const files = await this.compute(r, which, asset, version);
-      r.detail = "computed in your browser (not shared: add an upload key to share it)";
+      r.detail = policy === "memory" ? "computed in your browser (not shared)" : "computed in your browser (not shared: add an upload key to share it)";
       return { files };
     }
     if (!getStoredUploadKey()) {
