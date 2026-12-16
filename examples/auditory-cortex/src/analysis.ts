@@ -7,8 +7,9 @@ import type { TrialDesign, TrialGroup } from "@figlets/ephys";
 import type { ToneSession, ToneStates } from "./data";
 
 /** bump whenever toneDesign() changes what it computes (the study's summaries are keyed by it) */
-// 2: the tone-evoked test's baseline is as long as the response window; 3: arousal decoding on still tones only
-export const TONE_DESIGN_VERSION = 3;
+// 2: the tone-evoked test's baseline is as long as the response window; 3: arousal decoding on still tones only;
+// 4: the population measures record each condition's pupil (or running speed)
+export const TONE_DESIGN_VERSION = 4;
 export const FREQS = [2000, 4000, 8000, 16000, 32000];
 /** tone colour: low (2 kHz) blue → high (32 kHz) red, on a log scale */
 export const toneColor = (f: number) => `hsl(${220 - 220 * Math.max(0, Math.min(1, Math.log2(f / 2000) / 4))}, 75%, 60%)`;
@@ -37,6 +38,9 @@ export function toneDesign(S: ToneSession, st: ToneStates): TrialDesign {
   const still = runG[1].trials, sv = still.map(p).filter((x) => x === x).sort((a, b) => a - b);
   const sq = (f: number) => sv[Math.min(sv.length - 1, Math.floor(f * sv.length))] ?? NaN;
   const [s1, s2] = [sq(1 / 3), sq(2 / 3)];
+  // what each condition of the population measures is described by
+  const pupilPct = { label: "pupil", unit: "% of max", values: Float32Array.from(st.pupil, (x) => x * 100) };
+  const speedCov = { label: "running speed", unit: "cm/s", values: st.speed };
   const stillPupilG = [
     grp("low-still", "low arousal", AROUSAL_COLORS.low, still.filter((k) => p(k) < s1)),
     grp("mid-still", "middle arousal", AROUSAL_COLORS.mid, still.filter((k) => p(k) >= s1 && p(k) < s2)),
@@ -60,11 +64,11 @@ export function toneDesign(S: ToneSession, st: ToneStates): TrialDesign {
     baseline: "pre",
     // the paper's measure: how well the frequency can be read out from the population, at each arousal level
     population: [
-      { id: "freq-arousal", label: "Decoding the frequency, by arousal", window: "resp", classes: freqG, conditions: pupilG,
+      { id: "freq-arousal", label: "Decoding the frequency, by arousal", window: "resp", classes: freqG, conditions: pupilG, covariate: pupilPct,
         description: "Which of the five frequencies was played, read out from every unit's spike count 0–50 ms after the tone, at low, middle and high arousal (pupil thirds). The paper's claim is an inverted U: best at middle arousal. With the Fano factor (response variability) per arousal level, which the paper finds lower at higher arousal." },
-      { id: "freq-arousal-still", label: "Decoding the frequency, by arousal, still only", window: "resp", classes: freqG, conditions: stillPupilG,
+      { id: "freq-arousal-still", label: "Decoding the frequency, by arousal, still only", window: "resp", classes: freqG, conditions: stillPupilG, covariate: pupilPct,
         description: `The same read-out at low, middle and high arousal, on the tones heard while the mouse was still (≤ ${STILL} cm/s) only, in thirds of those tones' own pupil values. Running dilates the pupil, so this separates arousal from locomotion: if the inverted U survives here, it isn't running.` },
-      { id: "freq-running", label: "Decoding the frequency, still or running", window: "resp", classes: freqG, conditions: [runG[1], runG[0]],
+      { id: "freq-running", label: "Decoding the frequency, still or running", window: "resp", classes: freqG, conditions: [runG[1], runG[0]], covariate: speedCov,
         description: "The same read-out on the tones heard while still and while running. Running and arousal go together, so compare with the arousal measure." },
     ],
     contrasts: [

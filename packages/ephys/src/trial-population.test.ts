@@ -27,6 +27,11 @@ describe("population measures", () => {
     // the same seed gives the same result
     expect(populationMeasures(pop, nU, (u) => X[u], () => true, { seed: 3 }).accuracy).toEqual(r.accuracy);
   });
+  it("describes each condition by a covariate", () => {
+    const r = populationMeasures({ ...pop, covariate: { label: "pupil", unit: "%", values: Float64Array.from(all, (k) => k) } }, nU, (u) => X[u], () => true);
+    expect(r.covariate!.median).toEqual([150, 450]);
+    expect(r.covariate!.lo[0]).toBe(30); expect(r.covariate!.hi[1]).toBe(570);
+  });
   it("needs enough trials", () => {
     const small = { ...pop, conditions: [g("A", all.slice(0, 20))] };
     expect(populationMeasures(small, nU, (u) => X[u], () => true).accuracy[0]).toBeNaN();

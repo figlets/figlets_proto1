@@ -6,7 +6,11 @@
 import type { TrialGroup } from "./trials";
 
 /** Decode `classes` (e.g. the tone frequencies) from every unit's count in `window`, within each of `conditions`. */
-export type TrialPopulation = { id: string; label: string; window: string; classes: TrialGroup[]; conditions: TrialGroup[]; description?: string };
+export type TrialPopulation = {
+  id: string; label: string; window: string; classes: TrialGroup[]; conditions: TrialGroup[]; description?: string;
+  /** a per-trial value to describe each condition by (e.g. pupil size): its median and 10th–90th percentiles per condition */
+  covariate?: { label: string; unit?: string; values: ArrayLike<number> };
+};
 
 export type PopulationResult = {
   id: string; label: string; window: string; description?: string;
@@ -20,6 +24,8 @@ export type PopulationResult = {
   fano: number[];
   /** trials per class per condition used (the same for every condition), and units used */
   perClass: number; nUnits: number;
+  /** the covariate per condition, over the condition's trials: median and 10th / 90th percentiles */
+  covariate?: { label: string; unit?: string; median: number[]; lo: number[]; hi: number[] };
 };
 
 /** a small seeded random generator (mulberry32) */
@@ -46,6 +52,11 @@ export function populationMeasures(
     classes: pop.classes.map((g) => g.label), conditions: pop.conditions.map((g) => ({ id: g.id, label: g.label, color: g.color })),
     accuracy: pop.conditions.map(() => NaN), accuracySd: pop.conditions.map(() => NaN), fano: pop.conditions.map(() => NaN), perClass: 0, nUnits,
   };
+  if (pop.covariate) {
+    const v = pop.covariate.values, q = (xs: number[], f: number) => (xs.length ? xs[Math.min(xs.length - 1, Math.floor(f * xs.length))] : NaN);
+    const per = pop.conditions.map((g) => g.trials.filter((k) => valid(k)).map((k) => v[k]).filter((x) => x === x).sort((a, b) => a - b));
+    base.covariate = { label: pop.covariate.label, unit: pop.covariate.unit, median: per.map((xs) => q(xs, 0.5)), lo: per.map((xs) => q(xs, 0.1)), hi: per.map((xs) => q(xs, 0.9)) };
+  }
   if (K < 2 || !C || !nUnits) return base;
   // trials of each class within each condition
   const inCond = pop.conditions.map((g) => new Set(g.trials));

@@ -109,6 +109,7 @@ export function summarizeTrialPsth(P: TrialPsth, units: Unit[], o: { session: Se
     regions,
     population: (D.population ?? []).map((p) => P.population(p.id, us.map((u) => u.index))!).filter(Boolean).map((r) => ({
       ...r, accuracy: r.accuracy.map((x) => r4(x) ?? NaN), accuracySd: r.accuracySd.map((x) => r4(x) ?? NaN), fano: r.fano.map((x) => r4(x) ?? NaN),
+      ...(r.covariate ? { covariate: { ...r.covariate, median: r.covariate.median.map((x) => r4(x) ?? NaN), lo: r.covariate.lo.map((x) => r4(x) ?? NaN), hi: r.covariate.hi.map((x) => r4(x) ?? NaN) } } : {}),
     })),
   };
   return { summary, files: new Map([["summary.json", enc(summary)], ["regions.bin", new Uint8Array(sums.buffer)]]) };

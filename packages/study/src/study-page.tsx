@@ -561,7 +561,9 @@ function RegionDetail({ x, row, bonf, onSession, defaultSplit }: { x: Ctx; row: 
 /** a population measure across the sessions that have it */
 type Population = {
   id: string; label: string; description?: string; chance: number; labels: string[]; colors: string[];
-  items: { si: number; session: { id: string; subject?: string; date?: string }; accuracy: number[]; accuracySd: number[]; fano: number[]; perClass: number; nUnits: number }[];
+  items: { si: number; session: { id: string; subject?: string; date?: string }; accuracy: number[]; accuracySd: number[]; fano: number[]; perClass: number; nUnits: number; cov?: { median: number[]; lo: number[]; hi: number[] } }[];
+  /** the per-trial value the conditions are described by (e.g. pupil), if any */
+  covariate?: { label: string; unit?: string };
 };
 const num = (v: unknown) => (v == null ? NaN : Number(v));
 const argmax = (v: number[]) => { let b = -1, bv = -Infinity; v.forEach((x, i) => { if (x === x && x > bv) { bv = x; b = i; } }); return b; };
@@ -572,7 +574,9 @@ function populationsOf(I: StudyIndex): Population[] {
       let P = by.get(r.id);
       if (!P) by.set(r.id, (P = { id: r.id, label: r.label, description: r.description, chance: r.chance, labels: r.conditions.map((c) => c.label), colors: r.conditions.map((c) => c.color), items: [] }));
       if (r.conditions.length !== P.labels.length) continue;
-      P.items.push({ si, session: s, accuracy: r.accuracy.map(num), accuracySd: r.accuracySd.map(num), fano: r.fano.map(num), perClass: r.perClass, nUnits: r.nUnits });
+      if (r.covariate) P.covariate ??= { label: r.covariate.label, unit: r.covariate.unit };
+      P.items.push({ si, session: s, accuracy: r.accuracy.map(num), accuracySd: r.accuracySd.map(num), fano: r.fano.map(num), perClass: r.perClass, nUnits: r.nUnits,
+        cov: r.covariate ? { median: r.covariate.median.map(num), lo: r.covariate.lo.map(num), hi: r.covariate.hi.map(num) } : undefined });
     }
   });
   return [...by.values()].map((P) => ({ ...P, items: P.items.filter((it) => it.accuracy.some((v) => v === v)) }));
@@ -612,19 +616,39 @@ function PopulationTab({ x, pops, selected, onSelect }: { x: Ctx; pops: Populati
               </div>
             );
           })}
+          {P.covariate && <CovariatePanel P={P} selected={selected} onSelect={onSelect} />}
           <table className="fg-study-mini" style={{ marginTop: 8 }}>
-            <thead><tr><td className="fg-dim">session</td>{P.labels.map((l, i) => <td key={l} className="num" style={{ color: P.colors[i] }}>{l.replace(/ arousal$/, "")}</td>)}<td className="fg-dim num">Fano</td><td className="fg-dim num">units</td><td className="fg-dim num">per class</td></tr></thead>
+            <thead><tr><td className="fg-dim">session</td>{P.labels.map((l, i) => <td key={l} className="num" style={{ color: P.colors[i] }}>{l.replace(/ arousal$/, "")}</td>)}<td className="fg-dim num">Fano</td>{P.covariate && <td className="fg-dim num" title={`median ${P.covariate.label} per condition`}>{P.covariate.label}</td>}<td className="fg-dim num">units</td><td className="fg-dim num">per class</td></tr></thead>
             <tbody>{P.items.map((it) => (
               <tr key={it.si} style={{ cursor: "pointer", background: selected === it.si ? "rgba(127,178,255,0.14)" : undefined }} onClick={() => onSelect(it.si)}>
                 <td>{sessionName(it.session)} <span className="fg-dim">{it.session.date}</span></td>
                 {it.accuracy.map((v, i) => <td key={i} className="num" style={{ fontWeight: argmax(it.accuracy) === i ? 700 : 400 }}>{v === v ? pctTxt(v) : "–"}</td>)}
                 <td className="num fg-dim">{it.fano.map((v) => (v === v ? v.toFixed(2) : "–")).join(" / ")}</td>
+                {P.covariate && <td className="num fg-dim">{it.cov ? it.cov.median.map((v) => (v === v ? v.toFixed(0) : "–")).join(" / ") : ""}</td>}
                 <td className="num fg-dim">{it.nUnits}</td><td className="num fg-dim">{it.perClass}</td>
               </tr>))}</tbody>
           </table>
         </div>
       ))}
       <div className="fg-dim" style={{ fontSize: 11 }}>Bold: the best-decoded condition of each session. Click a session for its details.</div>
+    </div>
+  );
+}
+
+/** Where each condition sits on the covariate (e.g. the pupil): each session's median per condition, and the mean of the medians. */
+function CovariatePanel({ P, selected, onSelect }: { P: Population; selected: number | null; onSelect: (si: number) => void }) {
+  const cv = P.covariate!, its = P.items.filter((it) => it.cov);
+  const mean = P.labels.map((_, i) => { const xs = its.map((it) => it.cov!.median[i]).filter((v) => v === v); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN; });
+  const u = cv.unit ? ` ${cv.unit}` : "";
+  return (
+    <div style={{ marginTop: 6 }}>
+      <div className="fg-row" style={{ gap: 8 }}>
+        <b style={{ fontSize: 12 }}>{cv.label[0].toUpperCase() + cv.label.slice(1)} in each condition</b>
+        <span className="fg-dim">each session's median over the condition's trials; bold: mean of the medians</span>
+      </div>
+      <PairedLines labels={P.labels} colors={P.colors} items={its.map((it) => ({ id: it.si, values: it.cov!.median, title: `${sessionName(it.session)} ${it.session.date ?? ""}: ${it.cov!.median.map((v, i) => `${P.labels[i]} ${v.toFixed(0)}${u} (10–90%: ${it.cov!.lo[i].toFixed(0)}–${it.cov!.hi[i].toFixed(0)})`).join(", ")}` }))}
+        fmt={(v) => v.toFixed(0)} unit={cv.unit} highlight={selected} onPick={(id) => onSelect(Number(id))} height={140} />
+      <div className="fg-dim" style={{ fontSize: 11.5 }}>mean of the medians: {P.labels.map((l, i) => <span key={l}>{i ? " · " : ""}<span style={{ color: P.colors[i] }}>{l}</span> {mean[i] === mean[i] ? mean[i].toFixed(0) : "–"}{u}</span>)}</div>
     </div>
   );
 }

@@ -275,6 +275,7 @@ function PopulationMeasures({ psth }: { psth: TrialPsth }) {
                 </span>
                 <span style={{ width: 44, textAlign: "right" }}>{r.accuracy[i] === r.accuracy[i] ? `${(100 * r.accuracy[i]).toFixed(1)}%` : "–"}</span>
                 <span className="fg-dim" style={{ width: 70, textAlign: "right" }} title="Fano factor: variance ÷ mean of each unit's count, averaged over units and classes">Fano {r.fano[i] === r.fano[i] ? r.fano[i].toFixed(2) : "–"}</span>
+                {r.covariate && <span className="fg-dim" style={{ width: 110, textAlign: "right" }} title={`${r.covariate.label}: median (10th–90th percentile) over the condition's trials`}>{r.covariate.label} {r.covariate.median[i].toFixed(0)}{r.covariate.unit ? ` ${r.covariate.unit}` : ""} ({r.covariate.lo[i].toFixed(0)}–{r.covariate.hi[i].toFixed(0)})</span>}
               </div>
             )) : <div className="fg-dim">Too few trials per class in some condition.</div>}
           </div>
