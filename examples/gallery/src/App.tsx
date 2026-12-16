@@ -23,8 +23,11 @@ const VIEWS = Object.keys(mods).sort().map((path) => ({
   id: path.match(/\/\d+-(.+)\.tsx$/)![1], file: path.slice(2), ...mods[path].meta, View: mods[path].default, src: srcs[path],
 }));
 const GROUPS = [...new Set(VIEWS.map((v) => v.pkg))];
+/** [path, label, what it is] */
 const EXAMPLES = [
-  ["ibl-session", "IBL session"], ["amygdala-sleep", "Amygdala and sleep"], ["auditory-cortex", "Auditory cortex"], ["units-dashboard", "Units dashboard"],
+  ["ibl-session/", "IBL session", "One session of the IBL Brain-Wide Map: the task on the rig, the brain with probes and units, the probe view, video, the trial analysis"],
+  ["ibl-session/study.html", "IBL study", "Every summarised session of the IBL Brain-Wide Map: which regions are selective for the stimulus, choice, feedback and block, how that varies between sessions, links back to each session"],
+  ["amygdala-sleep/", "Amygdala and sleep", "A complete app built from these pieces"], ["auditory-cortex/", "Auditory cortex", "A complete app built from these pieces"], ["units-dashboard/", "Units dashboard", "A complete app built from these pieces"],
 ];
 
 const routeId = () => location.hash.replace(/^#\/?/, "") || VIEWS[0].id;
@@ -50,7 +53,7 @@ export function App() {
         <div className="g-group">
           <div className="g-pkg">full examples</div>
           {/* the gallery is the site's front page; each full example is in a subfolder beside it */}
-          {EXAMPLES.map(([dir, label]) => <a key={dir} href={`./${dir}/`} title="A complete app built from these pieces">{label} ↗</a>)}
+          {EXAMPLES.map(([path, label, about]) => <a key={path} href={`./${path}`} title={about}>{label} ↗</a>)}
         </div>
         {GROUPS.map((g) => (
           <div key={g} className="g-group">
