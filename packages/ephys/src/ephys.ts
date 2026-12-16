@@ -122,6 +122,7 @@ export class Units extends Resource {
         region = peak.region || b.region; beryl = peak.beryl || b.beryl; relX = peak.relX;
       }
       if (reg) { region = s(reg[row]); beryl = region; }
+      if (!beryl && this.schema.region) { region = beryl = this.schema.region; }
       const rate = fr ? Number(fr[row] ?? 0) : stIdx ? (Number(stIdx[row]) - (row ? Number(stIdx[row - 1]) : 0)) / T : 0;
       return {
         index, row, probe: probeName, region, beryl, ras, depthFromTip: d, relX, positioned: !!dist || !!peakHit,

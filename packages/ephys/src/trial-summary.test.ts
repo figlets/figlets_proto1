@@ -14,7 +14,12 @@ const design: TrialDesign = {
   splits: [{ id: "parity", label: "Parity", align: "ev", groups: [{ id: "even", label: "even", color: "#fff", trials: [0, 2] }, { id: "odd", label: "odd", color: "#000", trials: [1, 3] }] }],
   windows: [{ id: "pre", label: "before", align: "ev", range: [-0.4, -0.1] }, { id: "resp", label: "response", align: "ev", range: [0, 0.1] }],
   baseline: "pre",
-  contrasts: [{ id: "parity", label: "Parity", window: "resp", a: { id: "even", label: "even", color: "", trials: [0, 2] }, b: { id: "odd", label: "odd", color: "", trials: [1, 3] } }],
+  contrasts: [
+    { id: "parity", label: "Parity", window: "resp", a: { id: "even", label: "even", color: "", trials: [0, 2] }, b: { id: "odd", label: "odd", color: "", trials: [1, 3] } },
+    { id: "evoked", label: "Evoked", kind: "baseline", window: "resp", baseline: "pre" },
+    { id: "across", label: "Across", kind: "across", window: "resp", groups: [{ id: "even", label: "even", color: "", trials: [0, 2] }, { id: "odd", label: "odd", color: "", trials: [1, 3] }] },
+    { id: "evenOnly", label: "Evoked, even", kind: "baseline", window: "resp", baseline: "pre", within: { id: "even", label: "even", color: "", trials: [0, 2] } },
+  ],
 };
 class MemPsth extends TrialPsth {
   constructor(private files: Map<string, Uint8Array>) { super({} as any, async () => design); }
@@ -40,6 +45,19 @@ describe("session summaries and the study index", () => {
     // VISp, even trials, response bin (4): unit 0 → 10 Hz, unit 1 → 20 Hz; baselines are 0, so z = rate / 1
     const t = summaryTrace(S, sums, ["VISp"], "parity/even")!;
     expect(t.n).toBe(2); expect(t.mean[4]).toBeCloseTo(15); expect(t.sem[4]).toBeCloseTo(5);
+  });
+  it("runs every kind of test", async () => {
+    const P = new MemPsth(await computeTrialPsth(spikeSet(sp, 3) as any, design)); await P.load();
+    const ev = P.selectivity("evoked")!, ac = P.selectivity("across")!, eo = P.selectivity("evenOnly")!;
+    expect(ev.auc[0]).toBe(1);        // unit 0: a spike after every event, none before
+    expect(ev.auc[2]).toBe(0.5);      // unit 2: silent
+    expect(ac.auc[1]).toBeGreaterThan(ac.auc[0]);   // unit 1 tells even from odd; unit 0 doesn't
+    expect(ac.auc[0]).toBe(0);
+    expect(eo.auc[1]).toBe(1);        // within the even trials, unit 1 always responds
+    const { summary: S } = summarizeTrialPsth(P, [unit(0, "VISp"), unit(1, "VISp"), unit(2, "CA1")], { session: { id: "s", nTrials: 4 } });
+    expect(S.contrasts.map((c) => c.kind)).toEqual(["groups", "baseline", "across", "baseline"]);
+    expect(S.contrasts[2].effect!.center).toBeNull();
+    expect(S.contrasts[1].text).toMatch(/resp vs pre/);
   });
   it("pools sessions, incrementally or all at once", async () => {
     const a = await summary("s1"), b = await summary("s2"), c = await summary("s3");

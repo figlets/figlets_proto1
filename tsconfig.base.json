@@ -21,7 +21,8 @@
       "@figlets/audio": ["./packages/audio/src/index.ts"],
       "@figlets/ephys": ["./packages/ephys/src/index.ts"],
       "@figlets/apparatus": ["./packages/apparatus/src/index.ts"],
-      "@figlets/about": ["./packages/about/src/index.ts"]
+      "@figlets/about": ["./packages/about/src/index.ts"],
+      "@figlets/study": ["./packages/study/src/index.ts"]
     }
   }
 }

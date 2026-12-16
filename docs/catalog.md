@@ -120,6 +120,8 @@ All take plain arrays and size to their container's width.
 | `psth`, `alignedRows`, `correlogram`, `isiViolationFraction`, `histogram`, `quantileRange` | the statistics |
 | `alignedCounts(spikes, events, pre, post, binS)`, `trialMean(counts, nBins, binS, trials)`, `smooth(v, σ)` | per-trial binned counts around per-trial events; mean rate ± SEM over a group of trials; Gaussian smoothing |
 | `mannWhitney(a, b)` → `{auc, p}` | ROC area and two-sided p (normal approximation, tie-corrected), e.g. for selectivity |
+| `signedRank(a, b)` → `{auc, p}` | paired Wilcoxon signed-rank (e.g. each trial's response vs its own baseline): fraction of pairs higher, two-sided p |
+| `kruskalWallis(groups)` → `{h, p, eps2}` | across several groups (e.g. tone frequencies): H, p (chi-square), effect size ε²; `chiSquareSf(x, df)` |
 | `binomialSf(k, n, p)` | P(X ≥ k) for a binomial, exact: e.g. are more of a region's units selective than the α expected by chance? |
 | `binomialCi(k, n)` | Wilson 95% interval of a proportion |
 
@@ -156,7 +158,7 @@ Register channels with readable labels at startup; pass `channels` to list only 
 
 | Export | What | Missing data |
 |---|---|---|
-| `EphysSchema` | where a dataset keeps probes and units and what columns mean: `key`, `columns` (`probe`, `probeRef`, `region`, `depth`, `rate`…), `sets.main` (+ `other`), `layout` (site positions when the file has none, with `layoutNote`), `computeWithoutKey`, `defaults`, `text`, `metrics` | |
+| `EphysSchema` | where a dataset keeps probes and units and what columns mean: `key`, `columns` (`probe`, `probeRef`, `region`, `depth`, `rate`…), `sets.main` (+ `other`), `layout` (site positions when the file has none, with `layoutNote`), `region` (the area of units with no location, e.g. "auditory cortex"), `computeWithoutKey`, `defaults`, `text`, `metrics` | |
 | `EphysData(session, schema)` | `probes`, `units`, `spikes` (time-sorted, from the shared cache or computed in the browser), `checkSpikesCached`, `retryDerived`; `spikesPolicy` "memory" / "share" for batch jobs (compute when missing, keep in memory / also share) | spikes `absent` with a note when not cached and not computable |
 | `UnitView(units, regionColor, h5, schema)` / `useUnitView` | which units are shown, order, colours, filter, focus/selection; `settings` | |
 | `<UnitsTable view ephys>` | filter, columns, sort, show checkboxes (Shift-range), focus | "units load with the spikes" |
@@ -165,6 +167,7 @@ Register channels with readable labels at startup; pass `channels` to list only 
 | `makeEphysLanes(ephys, view, showUnit)` | raster/heatmap lane | |
 | `spikeTrain(ephys, row)`, `useSpikeTrain` | one unit's spike times | |
 | `AlignEvents` | `{id, label, times(), load()}` for `UnitDetails` | |
+| `TrialContrast` (in a design's `contrasts`) | a per-unit test on each trial's rate in a window: two groups (`a`, `b`; Mann–Whitney, ROC area), `kind: "baseline"` (the window vs a baseline window, same trials; signed-rank), `kind: "across"` (`groups`; Kruskal–Wallis, ε²); `within` restricts it to one group. `contrastEffect(c)` says how its value reads, `contrastText(c)` what it compares | |
 | `TrialDesign` | the app's description of a trial analysis: `alignments` (per-trial times + window), `splits` (groups of trials per alignment), `windows` (response windows to count), `contrasts` (two groups compared in a window), `baseline`, `binS`, `bounds` (trial start/stop, for the trial at the playhead) | |
 | `trialAt(design, t)`, `trialSpan(design, k)`, `trialLabels(design, k)` | the trial at a time, a trial's span (covering its events), what it was ("right stimulus · 25% · correct") | |
 | `<UnitTrialRaster design ephys view onShowRaw>` | the focused unit in every trial: aligned to a chosen event (only it is drawn; the other events are in the hover text), grouped by any split, sorted by trial or by when another event happened, the trial at the playhead outlined; click pauses the clock at that moment | "focus a unit" |
@@ -180,6 +183,17 @@ Register channels with readable labels at startup; pass `channels` to list only 
 | `<Spikes3D ephys view brain>` | units in the brain flashing and clicking as they spike | |
 | `<ProbeView ephys view signal placement probeLabel initialShown visible onLayer>` + `probeViewFrame(pv)` | probes upright, spikes and/or a signal flying in; `pv.settings`, `pv.probeToggles()` for `ShowMore` | site positions from the file or `schema.layout` |
 | `SignalSpec` / `rawApSpec` | what streams onto the sites (raw AP band by default; LFP: see amygdala-sleep `lfp.ts`) | |
+
+## study: every session at once
+
+| Export | What |
+|---|---|
+| `StudyConfig` | a study: `key`, `title`, `dandiset`, `designVersion` (summaries are keyed by it), `spikeSet`, `listSessions()` → `{id, label, asset, size}`, page paths |
+| `<StudyBatchPage config prepare reads shareSpikesSize sharePsthSize>` | the batch job's page: summarises every session in this browser into the shared cache (or a dry run kept in the browser), publishing generations of the study index; resumable, with stages, progress, bytes, time left, log, report. `prepare(ctx, tools)` opens a session and returns `{ephys, design, info}` (`tools.follow`, `abortable`, `share`, `bytes`, `onClose`, `upload`) |
+| `StudyBatch(config, prepare)` | the job itself, for a page of your own: `survey`, `run` (a `BatchRun`), `updateIndex`, `opts` |
+| `<StudyPage config atlas divisions notRegions testColors defaultSplit about unitsNote>` | the study view: per test, how many regions have more units passing than chance; Regions (table, pooled PSTHs, spread across sessions, sessions, most selective units) and Sessions (spread per test, table, each session against the others); every unit in the brain with an `atlas`; `?local=1` shows the dry run's preview. Everything links to the session pages |
+| `readStudyLink()`, `useStudyLink(link, {ephys, view, psth, analysisOn, onColoured})`, `<StudyLinkBanner link design onOpen onDismiss>` | on a session page: a link from the study view, offered in a banner and applied (unit focused, units coloured by the test) as the data arrives |
+| `loadCachedIndex(config)`, `localIndex(config)`, `fetchSummary(config, session, source)`, `summaryPrefix`, `indexPrefix`, `sessionUrl` | the index and summaries, for views of your own |
 
 ## apparatus (centimetres)
 

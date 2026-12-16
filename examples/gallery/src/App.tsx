@@ -27,7 +27,9 @@ const GROUPS = [...new Set(VIEWS.map((v) => v.pkg))];
 const EXAMPLES = [
   ["ibl-session/", "IBL session", "One session of the IBL Brain-Wide Map: the task on the rig, the brain with probes and units, the probe view, video, the trial analysis"],
   ["ibl-session/study.html", "IBL study", "Every summarised session of the IBL Brain-Wide Map: which regions are selective for the stimulus, choice, feedback and block, how that varies between sessions, links back to each session"],
-  ["amygdala-sleep/", "Amygdala and sleep", "A complete app built from these pieces"], ["auditory-cortex/", "Auditory cortex", "A complete app built from these pieces"], ["units-dashboard/", "Units dashboard", "A complete app built from these pieces"],
+  ["amygdala-sleep/", "Amygdala and sleep", "A complete app built from these pieces"],
+  ["auditory-cortex/", "Auditory cortex", "A session of DANDI:000986: tones on a head-fixed rig, pupil and running, units, the trial analysis by frequency and state"],
+  ["auditory-cortex/study.html", "Auditory study", "Every summarised session of DANDI:000986: tone-evoked, tuned and arousal- or running-modulated units, frequency tuning at each arousal level, how that varies between sessions"], ["units-dashboard/", "Units dashboard", "A complete app built from these pieces"],
 ];
 
 const routeId = () => location.hash.replace(/^#\/?/, "") || VIEWS[0].id;

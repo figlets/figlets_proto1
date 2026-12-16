@@ -134,28 +134,34 @@ shared through the cache; changing the design changes its cache key.
 
 ### Every session at once
 
-To explore a whole study (e.g. which regions are selective across all sessions) with links back to
-the sessions, summarise each session and pool the summaries into an index; examples/ibl-session's
-`batch.tsx` (the batch job), `study.ts` (where things live) and `study-app.tsx` (the study page)
-are the model:
+To explore a whole study (how many units pass each test, per region and per session, with links
+back to the sessions), use `@figlets/study`. The app writes three small files; examples/ibl-session
+and examples/auditory-cortex (`study.ts`, `batch.tsx`, `study-app.tsx`) are the models:
 
-1. **Batch job** (a page of its own): a `BatchRun` whose work, per session, opens it, loads the
-   trials, the spikes (`ephys.spikesPolicy = "memory"` or `"share"`), the units and a `TrialPsth`
-   (`opts.computeWithoutKey = true`, `opts.share` as chosen), then uploads
-   `summarizeTrialPsth(...)` under a per-session prefix keyed by the summary and design versions
-   (not by the trial data, so the study page can find it). `afterJob`/`onFinish` publish
-   `buildStudyIndex({base: newest, add: new summaries, generation: newest + 1})` as the next
-   generation; `latestGeneration` finds the newest. Show it with `<BatchView>`. Check the cache
-   first so a run can resume anywhere; without an upload key, keep the index in IndexedDB as a
-   preview.
-2. **Study page** (another page): load the newest index, show `regionRows` (a binomial test of each
-   region's count against α, corrected for the number of regions), an `AtlasMapLayer` of every
-   unit, and per region `trace(...)`, its sessions and its most selective units. For the variation
-   between sessions, `sessionRows` (all units, or one region's with `keep`) in a `<DotStrip>`, and
-   each session's own PSTH from its summary (`summaryTrace`, fetched on request).
-3. **Links**: open a session's page with `?session=…&analysis=1&unit=<row>&test=…&tab=…`; the
-   session page drops them from the address and opens in its default state, with a banner that
-   offers what the link asked for (nothing heavy loads until it's clicked).
+1. **The study** (`study.ts`): a `StudyConfig`: the dandiset, `listSessions()` (id, label, NWB
+   asset), the spike set the summaries sit beside, and `designVersion`. Summaries are keyed by that
+   version, not by each session's trial data (so the study page can find them): bump it whenever
+   the design changes what it computes.
+2. **The batch job** (`batch.tsx`, its own page): `<StudyBatchPage config prepare reads>`. `prepare`
+   opens a session and reads what the design needs, reporting stages (`ctx.stage`, `tools.follow`),
+   and returns `{ephys, design, info}`; skip a session with `throw new SkipJob(why)`. The rest
+   (spikes, units, PSTHs, summary, uploads, the index generations, a dry run without an upload key)
+   is the package's.
+3. **The study page** (`study-app.tsx`): `<StudyPage config atlas divisions testColors defaultSplit about>`.
+   Without an atlas there's no brain view; with one region (e.g. a recording all in auditory
+   cortex, `EphysSchema.region`) the region opens at once.
+4. **The session page**: `readStudyLink()` at load, `useStudyLink(link, {ephys, view, psth, analysisOn})`
+   and `<StudyLinkBanner>`: the page opens in its default state with a banner offering what the
+   link asked for (nothing heavy loads until it's clicked); add a "Study view" link in the header.
+
+If the design needs more than the trials (e.g. each tone's pupil and running state), compute it as
+a `DerivedSet` (shared through the cache, computed once) and build the design from it, in `prepare`
+and on the session page (see examples/auditory-cortex/src/data.ts, `ToneStates`).
+
+Tests (`TrialContrast`): two groups of trials (`a`, `b`: Mann–Whitney, effect ROC area), a window
+against a baseline window on the same trials (`kind: "baseline"`: signed-rank), or across groups
+(`kind: "across"`: Kruskal–Wallis, effect ε²); `within` restricts any of them to one group (e.g.
+frequency tuning at one arousal level).
 
 ## 9. About this experiment
 

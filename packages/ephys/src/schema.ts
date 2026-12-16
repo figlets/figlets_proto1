@@ -65,6 +65,11 @@ export type EphysSchema = {
    * whole spike_times column); leave off for large ones.
    */
   computeWithoutKey?: boolean;
+  /**
+   * the region of units with no location in the file, when the recording is all from one known area
+   * (e.g. "auditory cortex"): they're grouped under it in the region views and study summaries
+   */
+  region?: string;
   /** initial spike-display settings (e.g. colour by unit when there are no brain regions) */
   defaults?: { sortBy?: string; colorBy?: "region" | "probe" | "unit" | "white" };
   /** words for the UI */

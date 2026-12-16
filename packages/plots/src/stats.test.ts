@@ -68,3 +68,23 @@ describe("binomialCi", () => {
     expect(l0).toBe(0); expect(h0).toBeCloseTo(0.161, 2);
   });
 });
+
+describe("signedRank, kruskalWallis, chiSquareSf", () => {
+  it("match reference values", async () => {
+    const { signedRank, kruskalWallis, chiSquareSf } = await import("./stats");
+    expect(chiSquareSf(3.841, 1)).toBeCloseTo(0.05, 3);
+    expect(chiSquareSf(9.488, 4)).toBeCloseTo(0.05, 3);
+    expect(chiSquareSf(0, 3)).toBe(1);
+    // every "after" above its "before": auc 1, small p; no change: p 1
+    const before = Array.from({ length: 30 }, (_, i) => i % 5), after = before.map((x, i) => x + 1 + (i % 3));
+    const s = signedRank(after, before);
+    expect(s.auc).toBe(1); expect(s.p).toBeLessThan(1e-5);
+    expect(signedRank(before, before).p).toBe(1);
+    expect(signedRank(before, after).auc).toBe(0);
+    // three separated groups vs identical groups
+    const k = kruskalWallis([[1, 2, 3, 4], [11, 12, 13, 14], [21, 22, 23, 24]]);
+    expect(k.h).toBeCloseTo(9.846, 2); expect(k.p).toBeCloseTo(0.0073, 3); expect(k.eps2).toBeCloseTo(9.846 / 11, 3);
+    expect(kruskalWallis([[1, 2, 3], [1, 2, 3]]).p).toBeCloseTo(1, 5);
+    expect(kruskalWallis([[1, 2, 3]]).p).toBe(1);
+  });
+});

@@ -1,0 +1,15 @@
+// The auditory-cortex study view (@figlets/study's StudyPage). All units are in auditory cortex (no
+// locations in the files), so there's no brain view; the study's questions are how many units pass
+// each test, and how that varies between sessions (e.g. frequency tuning at low, middle and high arousal).
+import { StudyPage } from "@figlets/study";
+import { AC_STUDY } from "./study";
+import { AROUSAL_COLORS } from "./analysis";
+
+export function StudyApp() {
+  return (
+    <StudyPage config={AC_STUDY} unitsNote="Units (every sorted unit)"
+      testColors={{ evoked: "#ffd36b", tuning: "#c792ea", "tuning-low": AROUSAL_COLORS.low, "tuning-mid": AROUSAL_COLORS.mid, "tuning-high": AROUSAL_COLORS.high, arousal: "#ff9e64", "arousal-spont": "#e0a070", running: "#5fd08a", "running-spont": "#8fc9a0" }}
+      defaultSplit={{ evoked: "freq", tuning: "freq", "tuning-low": "freq", "tuning-mid": "freq", "tuning-high": "freq", arousal: "pupil", "arousal-spont": "pupil", running: "running", "running-spont": "running" }}
+      about={<>Per-unit tests on each tone's firing 0–50 ms after it (or the 200 ms before it): tone-evoked (against the unit's own baseline, signed-rank), frequency tuning across the five frequencies (Kruskal–Wallis), on all tones and within each third of the pupil, and high vs low arousal and running vs still (Mann–Whitney). The paper (Papadopoulos et al. 2024) finds tones best told apart at middle arousal with population decoding; comparing the three "Tuning" fractions here is a per-unit view of that question. Arousal and running go together (running dilates the pupil), and these tests don't separate them.</>} />
+  );
+}

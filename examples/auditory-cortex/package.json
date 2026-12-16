@@ -7,7 +7,7 @@
   "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview" },
   "dependencies": {
     "@figlets/core": "*", "@figlets/nwb": "*", "@figlets/derived-cache": "*", "@figlets/layout": "*",
-    "@figlets/timeline": "*", "@figlets/ephys": "*", "@figlets/scene3d": "*", "@figlets/audio": "*", "@figlets/apparatus": "*",
+    "@figlets/timeline": "*", "@figlets/ephys": "*", "@figlets/scene3d": "*", "@figlets/audio": "*", "@figlets/apparatus": "*", "@figlets/plots": "*", "@figlets/study": "*",
     "react": "*", "react-dom": "*"
   }
 }

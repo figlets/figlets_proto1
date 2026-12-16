@@ -1,4 +1,4 @@
-/* the study view (study-app.tsx) */
+/* the study view (study-page.tsx) */
 .fg-claim { display: grid; grid-template-columns: auto; gap: 2px; text-align: left; min-width: 190px; padding: 6px 10px !important; border-radius: 8px !important; }
 .fg-claim .t { font-weight: 600; }
 .fg-claim .v b { font-size: 15px; }

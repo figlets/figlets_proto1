@@ -3,22 +3,23 @@
 // speaker, transposed three octaves down (2–32 kHz becomes 250 Hz–4 kHz) so every one is audible.
 import { useEffect, useMemo, useState } from "react";
 import { useClock, useTime, useResource, fmtTime } from "@figlets/core";
-import { Panel, SplitPane, StageWithOverlays, LoadingList, ShowMore, SettingsButton, InfoButton, useDomTips, createElements, useElement } from "@figlets/layout";
+import { Panel, SplitPane, StageWithOverlays, LoadingList, ShowMore, SettingsButton, InfoButton, useDomTips, createElements, useElement, setElement } from "@figlets/layout";
 import { Timeline, Transport, intervalsLane, chunkedSeriesLane, nearest, secondsPerPixel, type Lane } from "@figlets/timeline";
 import { Scene3D, ViewButtons, view, type Stage } from "@figlets/scene3d";
 import { AudioBus, SoundButton } from "@figlets/audio";
 import { HeadFixedRig, type RigDriver } from "@figlets/apparatus";
-import { UnitView, UnitsTable, UnitDetails, makeEphysLanes, useUnitView, type AlignEvents } from "@figlets/ephys";
+import { UnitView, UnitsTable, UnitDetails, makeEphysLanes, useUnitView, TrialPsth, TrialAnalysisPanel, type AlignEvents } from "@figlets/ephys";
+import { readStudyLink, StudyLinkBanner, useStudyLink } from "@figlets/study";
 import { assetLinks } from "@figlets/nwb";
 import { UploadKeyLink } from "@figlets/derived-cache";
 import { ToneSession, DANDISET, DEFAULT_SESSION, listSessions } from "./data";
+import { toneDesign, toneColor, kHz } from "./analysis";
 
 const TRANSPOSE = 8;                       // tones are played 3 octaves lower
 const WHEEL_R = 3.1;                       // the rig's wheel radius (cm): running speed → angular speed
 const sessionId = new URL(location.href).searchParams.get("session") ?? DEFAULT_SESSION;
-/** tone colour: low (2 kHz) blue → high (32 kHz) red, on a log scale */
-const toneColor = (f: number) => `hsl(${220 - 220 * Math.max(0, Math.min(1, Math.log2(f / 2000) / 4))}, 75%, 60%)`;
-const kHz = (f: number) => `${(f / 1000).toFixed(f < 10000 ? 1 : 0)} kHz`;
+// a link from the study view (study.html) asks for the trial analysis: offered in a banner (@figlets/study)
+const link = readStudyLink(), linkTab = link.tab, linkTest = link.test ?? undefined;
 
 const VIEWS = [
   view([26, 12, 26], [0, -2, -2], "Mouse, wheel and speaker"),
@@ -29,7 +30,7 @@ const bus = new AudioBus();
 bus.channel("task", "Tones (3 octaves down)");
 bus.channel("wheel", "Running wheel");
 // optional parts, off until the person switches them on (spikes: ~40 MB read the first time)
-const elements = createElements({ running: true, pupil: true, spikes: false });
+const elements = createElements({ running: true, pupil: true, spikes: false, analysis: false });
 
 export function App() {
   useDomTips();
@@ -51,10 +52,18 @@ export function App() {
 
 function Main({ S }: { S: ToneSession }) {
   const [stage, setStage] = useState<Stage | null>(null);
-  const spikesOn = useElement(elements, "spikes"), runningOn = useElement(elements, "running"), pupilOn = useElement(elements, "pupil");
+  const spikesOn = useElement(elements, "spikes"), runningOn = useElement(elements, "running"), pupilOn = useElement(elements, "pupil"), analysisOn = useElement(elements, "analysis");
   useEffect(() => { if (spikesOn) S.ephys.units.load(); }, [spikesOn]);
   const view_ = useMemo(() => new UnitView(S.ephys.units, () => "#9aa7b8", () => S.h5, S.ephys.schema), [S]);
   useUnitView(view_);
+  // the trial analysis: needs each tone's pupil and running state first (a small cached set), then the PSTHs
+  const states = useResource(S.states, false);
+  useEffect(() => { if (analysisOn) { setElement(elements, "spikes", true); S.states.load(); } }, [analysisOn]);
+  const design = useMemo(() => (states.ready ? toneDesign(S, S.states) : null), [S, states.ready]);
+  const psth = useMemo(() => new TrialPsth(S.ephys, async () => { await S.states.load(); if (!S.states.ready) throw new Error("it needs each tone's pupil and running state first"); return toneDesign(S, S.states); }), [S]);
+  (window as any).fg.psth = psth;
+  useEffect(() => { if (analysisOn && states.ready) { if (psth.state.status === "error") psth.reload(); else psth.load(); } }, [analysisOn, states.ready, psth]);
+  const fromStudy = useStudyLink(link, { ephys: S.ephys, view: view_, psth, analysisOn });
   const spikes = useResource(S.ephys.spikes, false);
   const lanes = useMemo(() => makeLanes(S, view_, { spikes: spikesOn && spikes.ready, running: runningOn, pupil: pupilOn }), [S, view_, spikesOn, spikes.ready, runningOn, pupilOn]);
   const alignTo: AlignEvents[] = useMemo(() => [
@@ -62,11 +71,12 @@ function Main({ S }: { S: ToneSession }) {
     ...[2000, 4000, 8000, 16000, 32000].map((f) => ({ id: `tone${f}`, label: `Tone onset, ${kHz(f)}`, load: () => S.tones.load(),
       times: () => (S.tones.ready ? Float64Array.from(Array.from(S.tones.start).filter((_, i) => S.tones.cols.freq[i] === f)) : null) })),
   ], [S]);
-  const loading = [S.tones, S.silence, ...(runningOn ? [S.running] : []), ...(pupilOn ? [S.pupil] : []), ...(spikesOn ? [S.ephys.units, S.ephys.spikes] : [])];
+  const loading = [S.tones, S.silence, ...(runningOn ? [S.running] : []), ...(pupilOn ? [S.pupil] : []), ...(spikesOn ? [S.ephys.units, S.ephys.spikes] : []), ...(analysisOn ? [S.states, ...(states.ready ? [psth] : [])] : [])];
 
   return (
     <div style={{ position: "fixed", inset: 0, display: "flex", flexDirection: "column", padding: 8, gap: 8 }}>
       <Header S={S} />
+      {fromStudy.banner && <StudyLinkBanner link={link} design={design} onOpen={() => { fromStudy.close(); setElement(elements, "analysis", true); }} onDismiss={fromStudy.dismiss} />}
       <div style={{ flex: 1, minHeight: 0 }}>
         <SplitPane direction="row" sizes={[0.62, 0.38]} storageKey="ac-main">
           <SplitPane direction="column" sizes={[0.64, 0.36]} storageKey="ac-left">
@@ -78,6 +88,8 @@ function Main({ S }: { S: ToneSession }) {
                   { id: "running", label: "Running", size: "≈ 1 MB / 2 min", resources: [S.running], description: "Running speed: turns the wheel in the scene and plays its rolling sound, plus a timeline lane." },
                   { id: "pupil", label: "Pupil diameter", size: "≈ 1 MB / 2 min", resources: [S.pupil], description: "Pupil diameter (arousal): scales the pupil on the model's eye, plus a timeline lane." },
                   { id: "spikes", label: "Spikes", size: "≈ 40 MB", resources: [S.ephys.spikes], description: "Spike times of every sorted unit: a raster lane on the timeline and the Units panel. Sorted by time in your browser from the NWB file the first time, unless someone has shared them to the cache." },
+                  { id: "analysis", label: "Trial analysis (PSTHs)", size: "cached, or ≈ 120 MB once", resources: [S.states],
+                    description: "Every unit's response to the tones, split by frequency and by the mouse's state just before each tone (pupil-linked arousal in thirds, running or still): population PSTHs, a heatmap of every unit, per-unit tests (tone-evoked, frequency tuning overall and at each arousal level, arousal and running effects) and trial-by-trial rasters. Each tone's state needs the pupil and running recordings read once (≈ 120 MB for a 2-hour session); like the PSTHs, it comes from the shared cache when someone has computed it." },
                 ]} />
                 <LoadingList resources={loading} />
               </>}
@@ -88,9 +100,12 @@ function Main({ S }: { S: ToneSession }) {
             </Panel>
           </SplitPane>
           {spikesOn ? (
-            <SplitPane direction="column" sizes={[0.45, 0.55]} storageKey="ac-right">
+            <SplitPane key={analysisOn ? "a" : "u"} direction="column" sizes={analysisOn ? [0.5, 0.2, 0.3] : [0.45, 0.55]} storageKey={analysisOn ? "ac-right-analysis" : "ac-right"}>
+              {analysisOn && <Panel title="Trial analysis" flush>{design
+                ? <TrialAnalysisPanel psth={psth} view={view_} design={design} initialTab={linkTab} initialContrast={linkTest} />
+                : <StatesStatus S={S} />}</Panel>}
               <Panel title="Units" flush actions={<SettingsButton settings={view_.settings} />}><UnitsTable view={view_} ephys={S.ephys} /></Panel>
-              <Panel title="Focused unit" flush><UnitDetails view={view_} ephys={S.ephys} alignTo={alignTo} /></Panel>
+              <Panel title="Focused unit" flush><UnitDetails view={view_} ephys={S.ephys} alignTo={alignTo} design={design ?? undefined} /></Panel>
             </SplitPane>
           ) : (
             <Panel title="Units">
@@ -102,6 +117,19 @@ function Main({ S }: { S: ToneSession }) {
           )}
         </SplitPane>
       </div>
+    </div>
+  );
+}
+
+/** Before the analysis: each tone's pupil and running state (loading, or "compute it here"). */
+function StatesStatus({ S }: { S: ToneSession }) {
+  const st = useResource(S.states, false);
+  return (
+    <div className="fg-dim" style={{ padding: 12, lineHeight: 1.55, fontSize: 12.5 }}>
+      The analysis splits the tones by the mouse's state just before each one, so it needs the pupil and running state at every tone first.{" "}
+      {st.status === "loading" ? <>{S.states.detail ?? "loading"}… {Math.round((st.progress ?? 0) * 100)}%</>
+        : st.status === "absent" ? <><div style={{ margin: "6px 0" }}>{S.states.absentNote}.</div><button onClick={() => S.states.computeHere()}>Compute in my browser ({S.states.cost})</button></>
+        : st.status === "error" ? <>Couldn't get them: {st.error}</> : "…"}
     </div>
   );
 }
@@ -164,6 +192,7 @@ function Header({ S }: { S: ToneSession }) {
       <select value={sessionId} onChange={(e) => { location.search = `?session=${e.target.value}`; }} title="Choose another session">
         {(sessions.length ? sessions : [{ id: sessionId, label: sessionId }]).map((s) => <option key={s.id} value={s.id}>{s.label} {s.detail ?? ""}</option>)}
       </select>
+      <a href="./study.html" title="Every summarised session at once: how many units are tone-evoked, tuned, and modulated by arousal and running, and how that varies between sessions">Study view</a>
       <InfoButton title="About this experiment" info={() => ({
         title: "About this experiment",
         note: `A mouse is head-fixed above a wheel it can run on. While neurons in its auditory cortex are recorded with a Neuropixels 1.0 probe, it hears brief pure tones (25 ms; 2, 4, 8, 16 or 32 kHz; 60 dB) from a speaker, passively: no task, no reward${S.tones.ready ? ` (${S.tones.length.toLocaleString()} tones in this session)` : ""}. Blocks of tones alternate with blocks of silence (about 5 minutes each). Arousal is tracked through pupil diameter, locomotion through running speed.`,
@@ -171,6 +200,8 @@ function Header({ S }: { S: ToneSession }) {
           ["speaker", "each tone plays from it, three octaves down; sound is off until you turn it on"],
           ["wheel / eye", "turn with running speed; the pupil scales with pupil diameter"],
           ["units", "spike times only (no probe geometry in the files), so no brain or probe view"],
+          ["trial analysis", "every unit's response to the tones (−0.2 to +0.4 s, 5 ms bins), split by frequency, by arousal (pupil in the half second before the tone, in thirds) and by running (≥ 2 cm/s) or being still (≤ 0.5 cm/s); per-unit tests: tone-evoked, frequency tuning (overall and at each arousal level, the paper's question), and arousal and running effects on the response and on spontaneous firing"],
+          ["study view", "the header's Study view link: every summarised session at once, and how much the results vary between sessions"],
         ],
       })} />
       {links && <a href={links.dandiset} target="_blank" rel="noopener">DANDI</a>}

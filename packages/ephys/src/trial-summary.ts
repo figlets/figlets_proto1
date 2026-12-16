@@ -14,7 +14,7 @@
 //   regions.bin   the regions' pooled sums, laid out as in a summary
 import { binomialSf, binomialCi } from "@figlets/plots";
 import type { DerivedFiles } from "@figlets/derived-cache";
-import type { TrialPsth } from "./trials";
+import { contrastEffect, contrastText, type TrialPsth, type ContrastEffect } from "./trials";
 import type { Unit } from "./ephys";
 
 export const TRIAL_SUMMARY_VERSION = 1;
@@ -25,7 +25,14 @@ export type SessionInfo = {
   id: string; subject?: string; lab?: string; date?: string; nTrials: number; pCorrect?: number; duration?: number; asset?: string;
   [k: string]: unknown;
 };
-export type SummaryContrast = { id: string; label: string; window: string; a: string; b: string; description?: string };
+/**
+ * A test as the summaries record it: `effect` says how its per-unit value reads (ROC area, fraction
+ * above baseline, ε²), `text` what it compares; `a`/`b` say what values above / below the centre mean
+ * (e.g. "more for right stimulus" / "more for left stimulus"; empty for tests without a direction).
+ */
+export type SummaryContrast = { id: string; label: string; window: string; a: string; b: string; description?: string; kind?: ContrastEffect["kind"]; effect?: ContrastEffect; text?: string };
+/** a test's effect description (summaries written before tests had kinds were all two-group ROC areas) */
+export const effectOf = (c: SummaryContrast): ContrastEffect => c.effect ?? { kind: "groups", name: "ROC area", center: 0.5, range: [0.3, 0.7], up: `more for ${c.a}`, down: `more for ${c.b}` };
 export type SummaryCondition = { key: string; split: string; splitLabel: string; group: string; label: string; color: string; align: string; n: number };
 export type SummaryAlignment = { id: string; label: string; window: [number, number]; nBins: number };
 export type SessionSummary = {
@@ -64,7 +71,7 @@ export function summarizeTrialPsth(P: TrialPsth, units: Unit[], o: { session: Se
   const conditions: SummaryCondition[] = splits.flatMap((s) => s.groups.map((g) => ({
     key: `${s.id}/${g.id}`, split: s.id, splitLabel: s.label, group: g.id, label: g.label, color: g.color, align: s.align, n: P.nTrials(s.id, g.id),
   })));
-  const contrasts = (D.contrasts ?? []).map((c) => ({ id: c.id, label: c.label, window: c.window, a: c.a.label, b: c.b.label, description: c.description }));
+  const contrasts: SummaryContrast[] = (D.contrasts ?? []).map((c) => { const E = contrastEffect(c); return { id: c.id, label: c.label, window: c.window, a: E.up ?? "", b: E.down ?? "", description: c.description, kind: E.kind, effect: E, text: contrastText(c) }; });
   const B = P.baseline();
   const auc: Record<string, (number | null)[]> = {}, p: Record<string, (number | null)[]> = {};
   for (const c of contrasts) { const s = P.selectivity(c.id)!; auc[c.id] = us.map((u) => r4(s.auc[u.index])); p[c.id] = us.map((u) => sig3(s.p[u.index])); }
@@ -279,6 +286,8 @@ export class StudyIndex {
     return new StudyIndex(dec<StudyIndexMeta>(j), ab(u), new Float32Array(ab(r)));
   }
   get nUnits() { return this.meta.units.n; }
+  /** each test's "no effect" value (null: tests without a direction, e.g. across groups) */
+  private centres(): Record<string, number | null> { return Object.fromEntries(this.meta.contrasts.map((c) => [c.id, effectOf(c).center])); }
   /** sums of region ri for condition ci */
   regionSums(ri: number, ci: number) {
     const c = this.meta.conditions[ci], nb = this.meta.alignments.find((a) => a.id === c.align)!.nBins, o = ri * this.per + this.offs[ci];
@@ -312,7 +321,7 @@ export class StudyIndex {
    * Only units matching `keep` count.
    */
   regionRows(o: { alpha: number; group?: (beryl: string) => string; keep?: (i: number) => boolean }): RegionRow[] {
-    const C = this.cols, M = this.meta, grp = o.group ?? ((b: string) => b), cs = M.contrasts;
+    const C = this.cols, M = this.meta, grp = o.group ?? ((b: string) => b), cs = M.contrasts, centre = this.centres();
     const rows = new Map<string, { members: Set<string>; units: number; sess: Set<number>; t: Record<string, { n: number; sig: number; up: number }> }>();
     for (let i = 0; i < this.nUnits; i++) {
       if (o.keep && !o.keep(i)) continue;
@@ -321,7 +330,7 @@ export class StudyIndex {
       r.members.add(b); r.units++; r.sess.add(C.session[i]);
       for (const c of cs) {
         const p = C[`p_${c.id}`][i], a = C[`auc_${c.id}`][i]; if (!(p === p)) continue;
-        const t = r.t[c.id]; t.n++; if (p < o.alpha) { t.sig++; if (a > 0.5) t.up++; }
+        const t = r.t[c.id]; t.n++; if (p < o.alpha) { t.sig++; if (a > (centre[c.id] ?? -Infinity)) t.up++; }
       }
     }
     return [...rows].map(([region, r]) => ({
@@ -335,7 +344,7 @@ export class StudyIndex {
    * matching units are left out.
    */
   sessionRows(o: { alpha: number; keep?: (i: number) => boolean }): SessionRow[] {
-    const C = this.cols, M = this.meta, cs = M.contrasts;
+    const C = this.cols, M = this.meta, cs = M.contrasts, centre = this.centres();
     const by = new Map<number, { units: number; regions: Set<string>; t: Record<string, { n: number; sig: number; up: number }> }>();
     for (let i = 0; i < this.nUnits; i++) {
       if (o.keep && !o.keep(i)) continue;
@@ -344,7 +353,7 @@ export class StudyIndex {
       r.units++; r.regions.add(M.strings.beryl[C.beryl[i]]);
       for (const c of cs) {
         const p = C[`p_${c.id}`][i]; if (!(p === p)) continue;
-        const t = r.t[c.id]; t.n++; if (p < o.alpha) { t.sig++; if (C[`auc_${c.id}`][i] > 0.5) t.up++; }
+        const t = r.t[c.id]; t.n++; if (p < o.alpha) { t.sig++; if (C[`auc_${c.id}`][i] > (centre[c.id] ?? -Infinity)) t.up++; }
       }
     }
     return [...by].map(([index, r]) => ({

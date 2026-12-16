@@ -12,7 +12,7 @@ export { UnitView, unitColor, type SortKey } from "./unit-view";
 export { makeEphysLanes } from "./ephys-lanes";
 export { UnitsTable, UnitDetails, useUnitView, spikeTrain, useSpikeTrain, type AlignEvents } from "./units-ui";
 // trial-aligned analysis of every unit (cached derived set) and its panel
-export { TrialPsth, computeTrialPsth, regionPsths, designKey, trialAt, trialSpan, trialLabels, NORMALIZE, TRIAL_PSTH_VERSION, type TrialDesign, type TrialAlignment, type TrialGroup, type TrialSplit, type TrialWindow, type TrialContrast, type Normalize } from "./trials";
+export { TrialPsth, computeTrialPsth, regionPsths, contrastEffect, contrastText, designKey, trialAt, trialSpan, trialLabels, NORMALIZE, TRIAL_PSTH_VERSION, type TrialDesign, type TrialAlignment, type TrialGroup, type TrialSplit, type TrialWindow, type TrialContrast, type ContrastEffect, type Normalize } from "./trials";
 export { TrialAnalysisPanel, useSelectivityMetrics } from "./trial-ui";
 export { UnitTrialRaster, TrialUnitRaster, RegionTrialRaster } from "./trial-rasters";
 // 3D (inside <Scene3D>)
@@ -23,4 +23,4 @@ export { BrainLayer, BRAIN_CENTER, type BrainPlacement } from "./brain";
 export { SpikesLayer } from "./spikes-layer";
 export { AtlasMapLayer } from "./atlas-map";
 export { AllenAtlas, BREGMA_CCF, rasToCcf, ccfToRas, ccfToSceneMatrix, rasToScene, type Structure } from "./atlas";
-export { summarizeTrialPsth, parseSummary, summaryTrace, buildStudyIndex, StudyIndex, encodeColumns, decodeColumns, TRIAL_SUMMARY_VERSION, STUDY_INDEX_VERSION, type SessionSummary, type SessionInfo, type SummaryCondition, type SummaryContrast, type StudyIndexMeta, type StudySession, type StudyAddition, type RegionRow, type RegionTest, type SessionRow, type PooledTrace, type ColumnMeta } from "./trial-summary";
+export { summarizeTrialPsth, parseSummary, effectOf, summaryTrace, buildStudyIndex, StudyIndex, encodeColumns, decodeColumns, TRIAL_SUMMARY_VERSION, STUDY_INDEX_VERSION, type SessionSummary, type SessionInfo, type SummaryCondition, type SummaryContrast, type StudyIndexMeta, type StudySession, type StudyAddition, type RegionRow, type RegionTest, type SessionRow, type PooledTrace, type ColumnMeta } from "./trial-summary";

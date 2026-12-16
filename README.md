@@ -30,6 +30,7 @@ A few ideas run through it:
 | `@figlets/ephys` | units and spikes, units table/panel, brain atlas and probes, probe flythrough |
 | `@figlets/apparatus` | rodent, head-fixed rig, linear track |
 | `@figlets/about` | "About this experiment" panels, DANDI/NWB metadata, links to Encore Science |
+| `@figlets/study` | a study-wide trial analysis: a batch job that summarises every session in the browser into the shared cache, and a study page with links back to the sessions |
 
 ## Examples
 Each is a Vite app in `examples/`, reading its data straight from DANDI. They are deployed on every push to `main`: the gallery is the front page, **https://magland.github.io/figlets/**, and each full example is at `/figlets/<example>/` (`.github/workflows/pages.yml`; `npm run build:site` builds the same site locally into `site/`).
@@ -38,9 +39,9 @@ Each is a Vite app in `examples/`, reading its data straight from DANDI. They ar
 |---|---|---|
 | `gallery` | synthetic, plus small live reads from DANDI | every feature in its own view, with the code that makes it |
 | `units-dashboard` | DANDI:000232 (cross-modal selection task, ALM) | a 2D dashboard: trials, licks and raster on the timeline, units table, per-unit plots, population heatmap |
-| `auditory-cortex` | DANDI:000986 (passive tones, auditory cortex) | a head-fixed rig on a wheel; tones sound from the speaker; pupil, running, units |
+| `auditory-cortex` | DANDI:000986 (passive tones, auditory cortex) | a head-fixed rig on a wheel; tones sound from the speaker; pupil, running, units; trial analysis of the tones by frequency and by arousal and running state; a study view of every session (`study.html`: tone-evoked, tuned and state-modulated units, frequency tuning at each arousal level) and its batch job (`batch.html`) |
 | `amygdala-sleep` | DANDI:000061 (Girardeau et al. 2017) | track and sleep box, phases, sleep states, ripples, LFP, hippocampal shanks flown in by ripple power, a link to Encore Science |
-| `ibl-session` | DANDI:000409 (IBL Brain-Wide Map) | the IBL task on the rig, brain with probes and units, probe view with raw voltage, video, Units panel, trial analysis (PSTHs per region and condition, selectivity in the brain); a study view of every summarised session (`study.html`: which regions are selective for the stimulus, choice, feedback and block, every unit in the brain, links back to the sessions) and the in-browser batch job that builds it (`batch.html`) |
+| `ibl-session` | DANDI:000409 (IBL Brain-Wide Map) | the IBL task on the rig, brain with probes and units, probe view with raw voltage, video, Units panel, trial analysis (PSTHs per region and condition, selectivity in the brain); a study view of every summarised session (`study.html`: which regions are selective for the stimulus, choice, feedback and block, every unit in the brain, links back to the sessions) and the in-browser batch job that builds it (`batch.html`), both from `@figlets/study` |
 
 ```
 npm run dev:gallery      # or dev:dashboard, dev:auditory, dev:amygdala, dev:ibl

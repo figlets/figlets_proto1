@@ -1,0 +1,21 @@
+{
+  "name": "@figlets/study",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Study-wide trial analysis: a batch job that summarises every session of a dataset in the browser into the shared cache, a study page that explores them with links back to the sessions, and the banner that opens a session from it.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@figlets/core": "*",
+    "@figlets/derived-cache": "*",
+    "@figlets/ephys": "*",
+    "@figlets/layout": "*",
+    "@figlets/nwb": "*",
+    "@figlets/plots": "*",
+    "@figlets/scene3d": "*",
+    "react": "*",
+    "three": "*"
+  }
+}

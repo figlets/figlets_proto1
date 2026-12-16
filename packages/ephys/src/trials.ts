@@ -10,7 +10,7 @@
 //   counts.bin      uint16, per window: [unit][trial] spike count (0 for trials without the event)
 import { setPrefix, DerivedSet, type DerivedFiles } from "@figlets/derived-cache";
 import { dandisetVersion } from "@figlets/nwb";
-import { mannWhitney, smooth, type Trace } from "@figlets/plots";
+import { mannWhitney, signedRank, kruskalWallis, smooth, type Trace } from "@figlets/plots";
 import type { EphysData } from "./ephys-data";
 import type { Unit } from "./ephys";
 
@@ -24,8 +24,35 @@ export type TrialGroup = { id: string; label: string; color: string; trials: num
 export type TrialSplit = { id: string; label: string; align: string; groups: TrialGroup[]; description?: string };
 /** A response window relative to an alignment, in which each trial's spikes are counted. */
 export type TrialWindow = { id: string; label: string; align: string; range: [number, number] };
-/** A selectivity test: the counts in `window` of the trials in `a` against those in `b` (Mann–Whitney). */
-export type TrialContrast = { id: string; label: string; window: string; a: TrialGroup; b: TrialGroup; description?: string };
+/**
+ * A per-unit test on each trial's firing rate in `window` (spike count ÷ the window's length):
+ * - "groups" (the default): the trials in `a` against those in `b` (Mann–Whitney; effect: ROC area,
+ *   0.5 = no difference, above = higher in `a`)
+ * - "baseline": the same trials' rate in `window` against their rate in the `baseline` window
+ *   (paired signed-rank; effect: the fraction of trials higher in `window`, 0.5 = no change)
+ * - "across": the trials of each of `groups` (Kruskal–Wallis; effect: ε², 0 = no difference, e.g.
+ *   how well the unit tells the stimuli apart)
+ * `within` restricts any kind to the trials of one group (e.g. one arousal level).
+ */
+export type TrialContrast = { id: string; label: string; window: string; description?: string; within?: TrialGroup } & (
+  | { kind?: "groups"; a: TrialGroup; b: TrialGroup }
+  | { kind: "baseline"; baseline: string; group?: TrialGroup }
+  | { kind: "across"; groups: TrialGroup[] }
+);
+/** How a test's effect reads: its name, where "no effect" is, a colour range, and what each side means. */
+export type ContrastEffect = { kind: "groups" | "baseline" | "across"; name: string; center: number | null; range: [number, number]; up?: string; down?: string; upColor?: string; downColor?: string };
+export function contrastEffect(c: TrialContrast): ContrastEffect {
+  if (c.kind === "baseline") return { kind: "baseline", name: "fraction of trials above baseline", center: 0.5, range: [0.3, 0.7], up: "excited", down: "suppressed", upColor: "#ff9a5e", downColor: "#5ec2ff" };
+  if (c.kind === "across") return { kind: "across", name: "ε² (how much the groups differ)", center: null, range: [0, 0.15] };
+  return { kind: "groups", name: "ROC area", center: 0.5, range: [0.3, 0.7], up: `more for ${c.a.label}`, down: `more for ${c.b.label}`, upColor: c.a.color, downColor: c.b.color };
+}
+/** what a test compares, in words ("left vs right stimulus", "response vs baseline", "across 5 frequencies") */
+export function contrastText(c: TrialContrast): string {
+  const w = c.within ? ` (${c.within.label} only)` : "";
+  if (c.kind === "baseline") return `${c.window} vs ${c.baseline} window${c.group ? `, ${c.group.label}` : ""}${w}`;
+  if (c.kind === "across") return `across ${c.groups.length} groups (${c.groups.map((g) => g.label).join(", ")})${w}`;
+  return `${c.a.label} vs ${c.b.label}${w}`;
+}
 export type TrialDesign = {
   /** short name, part of the cache key, e.g. "ibl-bwm" */
   id: string;
@@ -238,14 +265,29 @@ export class TrialPsth extends DerivedSet {
     const B = this.baseline(), m = B.mean[u], s = mode === "z" ? B.sd[u] + 1 : 1;
     return Float64Array.from(r, (x) => (x - m) / s);
   }
-  /** Mann–Whitney ROC area (a vs b) and p of every unit for a contrast of the design */
+  /**
+   * Every unit's effect and p for a test of the design (see TrialContrast): `auc` holds the effect
+   * (ROC area, fraction above baseline, or ε²; see contrastEffect), `p` the test's p.
+   */
   selectivity(contrast: string): { auc: Float64Array; p: Float64Array } | null {
     const c = this.design?.contrasts?.find((x) => x.id === contrast); if (!c || !this.ready) return null;
     let s = this.sel.get(contrast);
     if (!s) {
-      const ok = new Set(this.validTrials(c.window)), A = c.a.trials.filter((k) => ok.has(k)), B = c.b.trials.filter((k) => ok.has(k));
-      const n = this.nUnits, auc = new Float64Array(n), p = new Float64Array(n);
-      for (let u = 0; u < n; u++) { const w = this.windowCounts(c.window, u)!, r = mannWhitney(A.map((k) => w[k]), B.map((k) => w[k])); auc[u] = r.auc; p[u] = r.p; }
+      const dur = (id: string) => { const w = this.design!.windows.find((x) => x.id === id); return w ? w.range[1] - w.range[0] : 1; };
+      const within = c.within ? new Set(c.within.trials) : null;
+      const valid = (win: string) => { const ok = new Set(this.validTrials(win)); return (ks: number[]) => ks.filter((k) => ok.has(k) && (!within || within.has(k))); };
+      const n = this.nUnits, auc = new Float64Array(n), p = new Float64Array(n), d = dur(c.window);
+      if (c.kind === "baseline") {
+        const ok2 = new Set(this.validTrials(c.baseline)), db = dur(c.baseline);
+        const ks = valid(c.window)(c.group ? c.group.trials : Array.from({ length: this.manifest.nTrials }, (_, k) => k)).filter((k) => ok2.has(k));
+        for (let u = 0; u < n; u++) { const w = this.windowCounts(c.window, u)!, b = this.windowCounts(c.baseline, u)!, r = signedRank(ks.map((k) => w[k] / d), ks.map((k) => b[k] / db)); auc[u] = r.auc; p[u] = r.p; }
+      } else if (c.kind === "across") {
+        const gs = c.groups.map((g) => valid(c.window)(g.trials));
+        for (let u = 0; u < n; u++) { const w = this.windowCounts(c.window, u)!, r = kruskalWallis(gs.map((ks) => ks.map((k) => w[k]))); auc[u] = r.eps2; p[u] = r.p; }
+      } else {
+        const v = valid(c.window), A = v(c.a.trials), B = v(c.b.trials);
+        for (let u = 0; u < n; u++) { const w = this.windowCounts(c.window, u)!, r = mannWhitney(A.map((k) => w[k]), B.map((k) => w[k])); auc[u] = r.auc; p[u] = r.p; }
+      }
       this.sel.set(contrast, (s = { auc, p }));
     }
     return s;

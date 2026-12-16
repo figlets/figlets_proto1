@@ -177,3 +177,70 @@ export function binomialCi(k: number, n: number, z = 1.96): [number, number] {
   const p = k / n, z2 = z * z, d = 1 + z2 / n, c = (p + z2 / (2 * n)) / d, h = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / d;
   return [Math.max(0, c - h), Math.min(1, c + h)];
 }
+
+/** Regularized upper incomplete gamma Q(a, x) (series below a + 1, continued fraction above). */
+function gammaQ(a: number, x: number): number {
+  if (x <= 0) return 1;
+  const gln = lnGamma(a);
+  if (x < a + 1) {
+    let sum = 1 / a, del = sum, ap = a;
+    for (let n = 0; n < 500; n++) { ap++; del *= x / ap; sum += del; if (Math.abs(del) < Math.abs(sum) * 1e-14) break; }
+    return Math.max(0, 1 - sum * Math.exp(-x + a * Math.log(x) - gln));
+  }
+  let b = x + 1 - a, c = 1 / 1e-300, d = 1 / b, h = d;
+  for (let i = 1; i < 500; i++) {
+    const an = -i * (i - a); b += 2;
+    d = an * d + b; if (Math.abs(d) < 1e-300) d = 1e-300;
+    c = b + an / c; if (Math.abs(c) < 1e-300) c = 1e-300;
+    d = 1 / d; const del = d * c; h *= del; if (Math.abs(del - 1) < 1e-14) break;
+  }
+  return Math.min(1, Math.exp(-x + a * Math.log(x) - gln) * h);
+}
+/** P(X ≥ x) for a chi-square distribution with `df` degrees of freedom. */
+export const chiSquareSf = (x: number, df: number) => gammaQ(df / 2, x / 2);
+
+/** ranks (1-based, ties averaged) of `v`; returns the ranks and Σ(t³ − t) over tie groups */
+function ranks(v: ArrayLike<number>): { r: Float64Array; ties: number } {
+  const n = v.length, idx = Array.from({ length: n }, (_, i) => i).sort((a, b) => v[a] - v[b]), r = new Float64Array(n);
+  let ties = 0;
+  for (let i = 0; i < n;) { let j = i; while (j + 1 < n && v[idx[j + 1]] === v[idx[i]]) j++; const avg = (i + j) / 2 + 1; for (let k = i; k <= j; k++) r[idx[k]] = avg; const t = j - i + 1; ties += t * t * t - t; i = j + 1; }
+  return { r, ties };
+}
+
+/**
+ * Wilcoxon signed-rank test of paired samples (e.g. each trial's rate after a tone vs before it):
+ * `auc` = P(a > b) + ½·P(a = b) over the pairs (0.5 = no change, 1 = always higher), and a two-sided
+ * p from the normal approximation with tie correction (zero differences dropped).
+ */
+export function signedRank(a: ArrayLike<number>, b: ArrayLike<number>): { auc: number; p: number; n: number } {
+  const n = Math.min(a.length, b.length), d: number[] = [];
+  let up = 0, eq = 0;
+  for (let i = 0; i < n; i++) { const x = a[i] - b[i]; if (x > 0) up++; else if (x === 0) eq++; if (x !== 0 && x === x) d.push(x); }
+  const auc = n ? (up + eq / 2) / n : 0.5, m = d.length;
+  if (m < 1) return { auc, p: 1, n };
+  const { r, ties } = ranks(d.map(Math.abs));
+  let wPlus = 0; for (let i = 0; i < m; i++) if (d[i] > 0) wPlus += r[i];
+  const mean = (m * (m + 1)) / 4, sd = Math.sqrt((m * (m + 1) * (2 * m + 1)) / 24 - ties / 48);
+  if (!(sd > 0)) return { auc, p: 1, n };
+  const z = (Math.abs(wPlus - mean) - 0.5) / sd;
+  return { auc, p: Math.min(1, 2 * normalSf(Math.max(0, z))), n };
+}
+
+/**
+ * Kruskal–Wallis test across groups (e.g. responses to each tone frequency): H (tie-corrected), its
+ * p from the chi-square distribution with k − 1 degrees of freedom, and the effect size
+ * ε² = H / (n − 1) (0: no difference between the groups, 1: the groups are fully separated).
+ */
+export function kruskalWallis(groups: ArrayLike<number>[]): { h: number; p: number; eps2: number; n: number } {
+  const gs = groups.filter((g) => g.length > 0), all: number[] = [];
+  for (const g of gs) for (let i = 0; i < g.length; i++) all.push(g[i]);
+  const n = all.length, k = gs.length;
+  if (k < 2 || n < 3) return { h: 0, p: 1, eps2: 0, n };
+  const { r, ties } = ranks(all);
+  let off = 0, s = 0;
+  for (const g of gs) { let rs = 0; for (let i = 0; i < g.length; i++) rs += r[off + i]; s += (rs * rs) / g.length; off += g.length; }
+  let h = (12 / (n * (n + 1))) * s - 3 * (n + 1);
+  const corr = 1 - ties / (n * n * n - n); if (corr > 0) h /= corr;
+  h = Math.max(0, h);
+  return { h, p: chiSquareSf(h, k - 1), eps2: Math.min(1, h / (n - 1)), n };
+}
