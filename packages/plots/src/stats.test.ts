@@ -57,3 +57,14 @@ describe("binomialSf", () => {
     expect(binomialSf(500, 5000, 0.01)).toBeLessThan(1e-100);
   });
 });
+
+describe("binomialCi", () => {
+  it("gives Wilson intervals", async () => {
+    const { binomialCi } = await import("./stats");
+    expect(binomialCi(0, 0)).toEqual([0, 1]);
+    const [lo, hi] = binomialCi(5, 10);
+    expect(lo).toBeCloseTo(0.2366, 3); expect(hi).toBeCloseTo(0.7634, 3);
+    const [l0, h0] = binomialCi(0, 20);
+    expect(l0).toBe(0); expect(h0).toBeCloseTo(0.161, 2);
+  });
+});

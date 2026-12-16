@@ -12,7 +12,7 @@
 //   index.json    the sessions, conditions, tests, regions and the units table's layout
 //   units.bin     the units table of every session, one column after another
 //   regions.bin   the regions' pooled sums, laid out as in a summary
-import { binomialSf } from "@figlets/plots";
+import { binomialSf, binomialCi } from "@figlets/plots";
 import type { DerivedFiles } from "@figlets/derived-cache";
 import type { TrialPsth } from "./trials";
 import type { Unit } from "./ephys";
@@ -255,6 +255,8 @@ export function buildStudyIndex(o: { base?: StudyIndex | null; add: StudyAdditio
 /** One test's result in a region: units passing at α, the fraction, and a binomial test against α. */
 export type RegionTest = { n: number; sig: number; frac: number; p: number; up: number };
 export type RegionRow = { region: string; members: string[]; units: number; sessions: number; tests: Record<string, RegionTest> };
+/** One session's results: its units (that `keep` lets through), regions, and each test's count and fraction with a 95% interval. */
+export type SessionRow = { index: number; session: StudySession; units: number; regions: string[]; tests: Record<string, { n: number; sig: number; frac: number; lo: number; hi: number; up: number }> };
 
 /** A loaded study index: the units table, the regions' pooled PSTHs and per-region test results. */
 export class StudyIndex {
@@ -326,5 +328,28 @@ export class StudyIndex {
       region, members: [...r.members], units: r.units, sessions: r.sess.size,
       tests: Object.fromEntries(cs.map((c) => { const t = r.t[c.id]; return [c.id, { n: t.n, sig: t.sig, frac: t.n ? t.sig / t.n : 0, p: binomialSf(t.sig, t.n, o.alpha), up: t.sig ? t.up / t.sig : 0 }]; })),
     })).sort((a, b) => b.units - a.units);
+  }
+  /**
+   * Per session: how many of its units (matching `keep`, e.g. in one region) pass each test at α,
+   * the fraction with a 95% Wilson interval, and which regions they're in. Sessions with no
+   * matching units are left out.
+   */
+  sessionRows(o: { alpha: number; keep?: (i: number) => boolean }): SessionRow[] {
+    const C = this.cols, M = this.meta, cs = M.contrasts;
+    const by = new Map<number, { units: number; regions: Set<string>; t: Record<string, { n: number; sig: number; up: number }> }>();
+    for (let i = 0; i < this.nUnits; i++) {
+      if (o.keep && !o.keep(i)) continue;
+      const si = C.session[i];
+      let r = by.get(si); if (!r) by.set(si, (r = { units: 0, regions: new Set(), t: Object.fromEntries(cs.map((c) => [c.id, { n: 0, sig: 0, up: 0 }])) }));
+      r.units++; r.regions.add(M.strings.beryl[C.beryl[i]]);
+      for (const c of cs) {
+        const p = C[`p_${c.id}`][i]; if (!(p === p)) continue;
+        const t = r.t[c.id]; t.n++; if (p < o.alpha) { t.sig++; if (C[`auc_${c.id}`][i] > 0.5) t.up++; }
+      }
+    }
+    return [...by].map(([index, r]) => ({
+      index, session: M.sessions[index], units: r.units, regions: [...r.regions],
+      tests: Object.fromEntries(cs.map((c) => { const t = r.t[c.id], [lo, hi] = binomialCi(t.sig, t.n); return [c.id, { n: t.n, sig: t.sig, frac: t.n ? t.sig / t.n : 0, lo, hi, up: t.sig ? t.up / t.sig : 0 }]; })),
+    })).sort((a, b) => a.index - b.index);
   }
 }

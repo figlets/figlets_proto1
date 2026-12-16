@@ -414,3 +414,75 @@ export function TimeAxis({ range, strip = 0, unit = "s", format }: { range: [num
     g.textAlign = "right"; g.fillText(unit, w - 1, 3);
   }} />;
 }
+
+/** A point of a DotStrip: its value, an optional interval, and what hovering it says. */
+export type StripPoint = { x: number; lo?: number; hi?: number; id: string | number; title?: string };
+export type StripRow = { label: string; color: string; points: StripPoint[] };
+
+/**
+ * The spread of a value across items, one row per measure: a dot per item (jittered vertically so
+ * they don't hide each other), its interval as a thin line, the median as a tick with the
+ * interquartile range as a bar. E.g. each session's fraction of selective units, per test, with
+ * binomial intervals. `marks` draws labelled vertical lines (e.g. chance); `highlight` rings the
+ * items with that id; hover shows a point's title; `onPick(id, row)` on click.
+ */
+export function DotStrip({ rows, range, marks = [], rowHeight = 30, labelWidth = 96, highlight, fmt = (x) => `${+x.toFixed(2)}`, onPick, empty = "no data" }: {
+  rows: StripRow[]; range?: [number, number]; marks?: { x: number; label?: string; color?: string }[]; rowHeight?: number; labelWidth?: number;
+  highlight?: string | number | null; fmt?: (x: number) => string; onPick?: (id: string | number, row: number) => void; empty?: string;
+}) {
+  const height = rows.length * rowHeight + 18;
+  const [lo, hi] = useMemo(() => {
+    if (range) return range;
+    let a = Infinity, b = -Infinity;
+    for (const r of rows) for (const p of r.points) { a = Math.min(a, p.lo ?? p.x); b = Math.max(b, p.hi ?? p.x); }
+    for (const m of marks) { a = Math.min(a, m.x); b = Math.max(b, m.x); }
+    return a === Infinity ? [0, 1] as [number, number] : [Math.min(0, a), b + (b - a) * 0.05 || 1] as [number, number];
+  }, [rows, range?.join(), marks]);
+  // deterministic jitter in [−0.3, 0.3] of a row
+  const jit = (i: number) => (((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1 - 0.5) * 0.6;
+  const geom = (w: number) => ({ X: (v: number) => labelWidth + ((v - lo) / (hi - lo || 1)) * (w - labelWidth - 8), Y: (r: number, i: number) => r * rowHeight + rowHeight / 2 + jit(i) * rowHeight });
+  const wRef = useRef(0);
+  const pick = (px: number, py: number) => {
+    const { X, Y } = geom(wRef.current); let best: { id: string | number; row: number; title?: string } | null = null, bd = 49;
+    rows.forEach((r, ri) => r.points.forEach((p, i) => { const d = (X(p.x) - px) ** 2 + (Y(ri, i) - py) ** 2; if (d < bd) { bd = d; best = { id: p.id, row: ri, title: p.title }; } }));
+    return best as { id: string | number; row: number; title?: string } | null;
+  };
+  const [tip, setTip] = useState("");
+  return (
+    <div title={tip} onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTip(pick(e.clientX - r.left, e.clientY - r.top)?.title ?? ""); }} style={{ cursor: onPick ? "pointer" : undefined }}>
+      <CanvasPlot height={height} deps={[rows, lo, hi, highlight, marks]} onClick={onPick ? (x, y) => { const b = pick(x, y); if (b) onPick(b.id, b.row); } : undefined} draw={(g, w, h) => {
+        wRef.current = w;
+        if (!rows.some((r) => r.points.length)) { note(g, empty, h); return; }
+        const { X, Y } = geom(w), ph = h - 18;
+        // axis
+        g.strokeStyle = PLOT.grid; g.lineWidth = 1;
+        // tick labels that would run into a mark's label are left out
+        const taken = marks.filter((m) => m.label).map((m) => [X(m.x), X(m.x) + 6 + g.measureText(m.label!).width] as const);
+        for (const t of niceTicks(lo, hi, 5)) {
+          const x = Math.round(X(t)) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, ph); g.stroke();
+          const tw = g.measureText(fmt(t)).width / 2 + 3;
+          if (!taken.some(([a, b]) => x + tw > a && x - tw < b)) label(g, fmt(t), x, ph + 4, "center");
+        }
+        for (const m of marks) { const x = Math.round(X(m.x)) + 0.5; g.strokeStyle = m.color ?? "#c9d4e0"; g.globalAlpha = 0.6; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, ph); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; if (m.label) label(g, m.label, x + 3, ph + 4, "left", m.color ?? "#c9d4e0"); }
+        rows.forEach((r, ri) => {
+          const yc = ri * rowHeight + rowHeight / 2;
+          g.fillStyle = r.color; g.font = PLOT.font; g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(r.label, labelWidth - 8, yc);
+          // intervals, then dots
+          g.strokeStyle = r.color; g.globalAlpha = 0.28; g.lineWidth = 1;
+          r.points.forEach((p, i) => { if (p.lo == null || p.hi == null) return; const y = Math.round(Y(ri, i)) + 0.5; g.beginPath(); g.moveTo(X(p.lo), y); g.lineTo(X(p.hi), y); g.stroke(); });
+          g.globalAlpha = 0.85; g.fillStyle = r.color;
+          r.points.forEach((p, i) => { g.beginPath(); g.arc(X(p.x), Y(ri, i), 2.6, 0, Math.PI * 2); g.fill(); });
+          g.globalAlpha = 1;
+          // median and interquartile range
+          const xs = r.points.map((p) => p.x).filter((x) => x === x).sort((a, b) => a - b);
+          if (xs.length >= 3) {
+            const q = (f: number) => xs[Math.min(xs.length - 1, Math.max(0, Math.round(f * (xs.length - 1))))];
+            g.fillStyle = "rgba(255,255,255,0.18)"; g.fillRect(X(q(0.25)), yc - 2, Math.max(1, X(q(0.75)) - X(q(0.25))), 4);
+            g.fillStyle = "#fff"; g.fillRect(Math.round(X(q(0.5))) - 1, yc - rowHeight * 0.38, 2, rowHeight * 0.76);
+          }
+          if (highlight != null) r.points.forEach((p, i) => { if (p.id !== highlight) return; g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.beginPath(); g.arc(X(p.x), Y(ri, i), 4.5, 0, Math.PI * 2); g.stroke(); });
+        });
+      }} />
+    </div>
+  );
+}

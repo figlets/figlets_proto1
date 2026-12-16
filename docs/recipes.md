@@ -150,7 +150,9 @@ are the model:
    preview.
 2. **Study page** (another page): load the newest index, show `regionRows` (a binomial test of each
    region's count against α, corrected for the number of regions), an `AtlasMapLayer` of every
-   unit, and per region `trace(...)`, its sessions and its most selective units.
+   unit, and per region `trace(...)`, its sessions and its most selective units. For the variation
+   between sessions, `sessionRows` (all units, or one region's with `keep`) in a `<DotStrip>`, and
+   each session's own PSTH from its summary (`summaryTrace`, fetched on request).
 3. **Links**: open a session's page with `?session=…&analysis=1&unit=<row>&test=…&tab=…`; the
    session page applies them once and drops them from the address.
 

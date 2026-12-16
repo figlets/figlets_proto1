@@ -157,6 +157,7 @@ class StudyBatch {
         if (t.state.status === "error") throw new Error(`uploading the summary: ${t.state.error}`);
       }
       this.summaries.set(m.id, { prefix: m.prefix, ...parseSummary(files) });
+      if (!share) await localIndex.saveSummary(m.id, files).catch((e) => ctx.log(`couldn't keep the summary in this browser: ${errText(e)}`, "warn"));
       st.done(`${nUnits} units · p < 0.01: ${sigs}`);
       tally();
       return { status: "done", note: `${nUnits} units in ${summary.regions.length} regions · ${sigs}${warn.length ? ` · ${warn.length} upload warning${warn.length > 1 ? "s" : ""}` : ""}` };

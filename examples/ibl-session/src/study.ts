@@ -67,7 +67,34 @@ export const localIndex = {
     return { index: StudyIndex.fromFiles(files), generation: v.generation, source: "local", bytes: [...files.values()].reduce((s, b) => s + b.byteLength, 0) };
   },
   async clear() { const d = await db(); await new Promise<void>((res) => { const t = d.transaction(STORE, "readwrite"); t.objectStore(STORE).delete(KEY); t.oncomplete = () => res(); }); d.close(); },
+  /** a session's summary files, kept with the preview (a dry run uploads nothing) */
+  async saveSummary(id: string, files: DerivedFiles) {
+    const d = await db();
+    await new Promise<void>((res, rej) => { const t = d.transaction(STORE, "readwrite"); t.objectStore(STORE).put([...files], `${KEY}/summary/${id}`); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
+    d.close();
+  },
+  async summary(id: string): Promise<DerivedFiles | null> {
+    const d = await db();
+    const v = await new Promise<any>((res, rej) => { const r = d.transaction(STORE).objectStore(STORE).get(`${KEY}/summary/${id}`); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    d.close();
+    return v ? new Map(v) : null;
+  },
 };
+
+/** A session's summary: from the shared cache, or (for the preview) from this browser first. Kept in memory once read. */
+const summaries = new Map<string, Promise<{ files: DerivedFiles; bytes: number } | null>>();
+export function fetchSummary(s: { id: string; summary: string }, source: "cache" | "local") {
+  const k = `${source}:${s.id}`;
+  let p = summaries.get(k);
+  if (!p) {
+    const fromCache = () => readSet(s.summary, SUMMARY_FILES).then((r) => (r ? { files: r.files, bytes: r.bytes } : null));
+    // the preview keeps the summaries it computed; the rest are in the shared cache
+    p = source === "local" ? localIndex.summary(s.id).then((f) => (f ? { files: f, bytes: 0 } : fromCache())) : fromCache();
+    p.catch(() => summaries.delete(k));
+    summaries.set(k, p);
+  }
+  return p;
+}
 
 /** The IBL's coarse brain divisions ("Cosmos"): each Beryl region's ancestor among these. */
 export const COSMOS = ["Isocortex", "OLF", "HPF", "CTXsp", "CNU", "TH", "HY", "MB", "HB", "CB"];

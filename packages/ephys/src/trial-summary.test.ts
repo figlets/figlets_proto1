@@ -68,6 +68,18 @@ describe("session summaries and the study index", () => {
     expect(coarse.map((r) => r.region)).toEqual(["Isocortex", "HPF"]);
     expect(coarse[0].members).toEqual(["VISp"]);
   });
+  it("gives per-session results", async () => {
+    const a = await summary("s1"), b = await summary("s2");
+    const I = StudyIndex.fromFiles(buildStudyIndex({ add: [{ prefix: "pa", ...parseSummary(a.files) }, { prefix: "pb", ...parseSummary(b.files) }], generation: 1 }).files);
+    const rows = I.sessionRows({ alpha: 0.5 });
+    expect(rows.map((r) => [r.session.id, r.units])).toEqual([["s1", 3], ["s2", 3]]);
+    expect(rows[0].regions.sort()).toEqual(["CA1", "VISp"]);
+    const t = rows[0].tests.parity;
+    expect(t.n).toBe(3); expect(t.lo).toBeLessThanOrEqual(t.frac); expect(t.hi).toBeGreaterThanOrEqual(t.frac);
+    const visp = I.sessionRows({ alpha: 0.5, keep: (i) => I.unit(i).beryl === "VISp" });
+    expect(visp.map((r) => r.units)).toEqual([2, 2]);
+    expect(I.sessionRows({ alpha: 0.5, keep: () => false })).toEqual([]);
+  });
   it("lays out columns", () => {
     const { bytes, columns } = encodeColumns(3, [["a", "u16", [1, 2, 3]], ["b", "f32", [0.5, NaN, 2]], ["c", "u32", [7, 8, 9]]]);
     const d = decodeColumns(bytes.buffer as ArrayBuffer, 3, columns);

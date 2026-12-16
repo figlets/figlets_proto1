@@ -23,4 +23,4 @@ export { BrainLayer, BRAIN_CENTER, type BrainPlacement } from "./brain";
 export { SpikesLayer } from "./spikes-layer";
 export { AtlasMapLayer } from "./atlas-map";
 export { AllenAtlas, BREGMA_CCF, rasToCcf, ccfToRas, ccfToSceneMatrix, rasToScene, type Structure } from "./atlas";
-export { summarizeTrialPsth, parseSummary, summaryTrace, buildStudyIndex, StudyIndex, encodeColumns, decodeColumns, TRIAL_SUMMARY_VERSION, STUDY_INDEX_VERSION, type SessionSummary, type SessionInfo, type SummaryCondition, type SummaryContrast, type StudyIndexMeta, type StudySession, type StudyAddition, type RegionRow, type RegionTest, type PooledTrace, type ColumnMeta } from "./trial-summary";
+export { summarizeTrialPsth, parseSummary, summaryTrace, buildStudyIndex, StudyIndex, encodeColumns, decodeColumns, TRIAL_SUMMARY_VERSION, STUDY_INDEX_VERSION, type SessionSummary, type SessionInfo, type SummaryCondition, type SummaryContrast, type StudyIndexMeta, type StudySession, type StudyAddition, type RegionRow, type RegionTest, type SessionRow, type PooledTrace, type ColumnMeta } from "./trial-summary";

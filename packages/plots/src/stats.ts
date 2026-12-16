@@ -170,3 +170,10 @@ export function binomialSf(k: number, n: number, p: number): number {
   }
   return Math.min(1, s);
 }
+
+/** Wilson score interval for a proportion k/n (default 95%): [lo, hi], or [0, 1] when n = 0. */
+export function binomialCi(k: number, n: number, z = 1.96): [number, number] {
+  if (n <= 0) return [0, 1];
+  const p = k / n, z2 = z * z, d = 1 + z2 / n, c = (p + z2 / (2 * n)) / d, h = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / d;
+  return [Math.max(0, c - h), Math.min(1, c + h)];
+}
