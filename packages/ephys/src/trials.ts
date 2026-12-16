@@ -12,6 +12,7 @@ import { setPrefix, DerivedSet, type DerivedFiles } from "@figlets/derived-cache
 import { dandisetVersion } from "@figlets/nwb";
 import { mannWhitney, signedRank, kruskalWallis, smooth, type Trace } from "@figlets/plots";
 import type { EphysData } from "./ephys-data";
+import { populationMeasures, hashSeed, type TrialPopulation, type PopulationResult } from "./trial-population";
 import type { Unit } from "./ephys";
 
 export const TRIAL_PSTH_VERSION = 1;
@@ -29,7 +30,9 @@ export type TrialWindow = { id: string; label: string; align: string; range: [nu
  * - "groups" (the default): the trials in `a` against those in `b` (Mann–Whitney; effect: ROC area,
  *   0.5 = no difference, above = higher in `a`)
  * - "baseline": the same trials' rate in `window` against their rate in the `baseline` window
- *   (paired signed-rank; effect: the fraction of trials higher in `window`, 0.5 = no change)
+ *   (paired signed-rank; effect: the fraction of trials higher in `window`, 0.5 = no change). Give
+ *   the two windows the same length: with few spikes per trial, a short window is usually 0 while a
+ *   long one isn't, which biases the test even when nothing changes
  * - "across": the trials of each of `groups` (Kruskal–Wallis; effect: ε², 0 = no difference, e.g.
  *   how well the unit tells the stimuli apart)
  * `within` restricts any kind to the trials of one group (e.g. one arousal level).
@@ -63,6 +66,8 @@ export type TrialDesign = {
   splits: TrialSplit[];
   windows: TrialWindow[];
   contrasts?: TrialContrast[];
+  /** population measures: decode stimulus classes from all units together, within each condition (see trial-population.ts) */
+  population?: TrialPopulation[];
   /** the window that normalises rates (Δ from its mean, or z-scored by its spread across trials) */
   baseline?: string;
   /** each trial's start and stop (s): which trial the playhead is in, and the span a trial raster shows (not part of the cache key) */
@@ -218,7 +223,7 @@ export class TrialPsth extends DerivedSet {
     const m = await this.json<Manifest>("manifest.json"), r = await this.file("rates.bin"), c = await this.file("counts.bin");
     if (!m || !r || !c) return false;
     this.manifest = m; this.rates = new Float32Array(r); this.counts = new Uint16Array(c);
-    this.sel.clear(); this.base = null;
+    this.sel.clear(); this.base = null; this.pops.clear();
   }
 
   get nUnits() { return this.ready ? this.manifest.units.length : 0; }
@@ -242,6 +247,19 @@ export class TrialPsth extends DerivedSet {
   private validTrials(win: string): number[] {
     const w = this.design?.windows.find((x) => x.id === win), a = w && this.alignment(w.align); if (!a) return [];
     return Array.from({ length: this.manifest.nTrials }, (_, k) => k).filter((k) => a.times[k] === a.times[k]);
+  }
+  private pops = new Map<string, PopulationResult>();
+  /** a population measure of the design (decoding accuracy and Fano factor per condition), computed once */
+  population(id: string, units?: number[]): PopulationResult | null {
+    const pop = this.design?.population?.find((x) => x.id === id); if (!pop || !this.ready) return null;
+    const key = `${id}|${units?.join(",") ?? "all"}`;
+    let r = this.pops.get(key);
+    if (!r) {
+      const us = units ?? Array.from({ length: this.nUnits }, (_, u) => u), ok = new Set(this.validTrials(pop.window));
+      r = populationMeasures(pop, us.length, (i) => this.windowCounts(pop.window, us[i])!, (k) => ok.has(k), { seed: hashSeed(`${this.manifest.key}|${id}`) });
+      this.pops.set(key, r);
+    }
+    return r;
   }
   /** each unit's rate in the baseline window: mean and standard deviation across trials (Hz) */
   baseline(): { mean: Float64Array; sd: Float64Array } {

@@ -7,7 +7,7 @@ import type { TrialDesign, TrialGroup } from "@figlets/ephys";
 import type { ToneSession, ToneStates } from "./data";
 
 /** bump whenever toneDesign() changes what it computes (the study's summaries are keyed by it) */
-export const TONE_DESIGN_VERSION = 1;
+export const TONE_DESIGN_VERSION = 2;   // 2: the tone-evoked test's baseline is as long as the response window
 export const FREQS = [2000, 4000, 8000, 16000, 32000];
 /** tone colour: low (2 kHz) blue → high (32 kHz) red, on a log scale */
 export const toneColor = (f: number) => `hsl(${220 - 220 * Math.max(0, Math.min(1, Math.log2(f / 2000) / 4))}, 75%, 60%)`;
@@ -44,11 +44,19 @@ export function toneDesign(S: ToneSession, st: ToneStates): TrialDesign {
     ],
     windows: [
       { id: "pre", label: "before the tone", align: "tone", range: [-0.2, 0] },
+      { id: "base", label: "just before the tone", align: "tone", range: [-0.05, 0] },
       { id: "resp", label: "after the tone", align: "tone", range: [0, 0.05] },
     ],
     baseline: "pre",
+    // the paper's measure: how well the frequency can be read out from the population, at each arousal level
+    population: [
+      { id: "freq-arousal", label: "Decoding the frequency, by arousal", window: "resp", classes: freqG, conditions: pupilG,
+        description: "Which of the five frequencies was played, read out from every unit's spike count 0–50 ms after the tone, at low, middle and high arousal (pupil thirds). The paper's claim is an inverted U: best at middle arousal. With the Fano factor (response variability) per arousal level, which the paper finds lower at higher arousal." },
+      { id: "freq-running", label: "Decoding the frequency, still or running", window: "resp", classes: freqG, conditions: [runG[1], runG[0]],
+        description: "The same read-out on the tones heard while still and while running. Running and arousal go together, so compare with the arousal measure." },
+    ],
     contrasts: [
-      { id: "evoked", label: "Tone-evoked", kind: "baseline", window: "resp", baseline: "pre", description: "Is the unit driven by tones at all: each tone's rate 0–50 ms after it against the 200 ms before it." },
+      { id: "evoked", label: "Tone-evoked", kind: "baseline", window: "resp", baseline: "base", description: "Is the unit driven by tones at all: each tone's spike count 0–50 ms after it against the 50 ms before it (windows of equal length, so the paired test is fair)." },
       { id: "tuning", label: "Frequency tuning", ...across(), description: "Does the unit respond differently to the five frequencies (0–50 ms after the tone)? The effect, ε², is how much of the variation the frequency explains." },
       { id: "tuning-low", label: "Tuning, low arousal", ...across(pupilG[0]), description: "Frequency tuning on the tones heard at low arousal only (the lowest third of the pupil)." },
       { id: "tuning-mid", label: "Tuning, middle arousal", ...across(pupilG[1]), description: "Frequency tuning on the tones heard at middle arousal only. The paper finds tones best told apart here (an inverted U); it measures that with population decoding, not per-unit tests." },

@@ -24,3 +24,4 @@ export { SpikesLayer } from "./spikes-layer";
 export { AtlasMapLayer } from "./atlas-map";
 export { AllenAtlas, BREGMA_CCF, rasToCcf, ccfToRas, ccfToSceneMatrix, rasToScene, type Structure } from "./atlas";
 export { summarizeTrialPsth, parseSummary, effectOf, summaryTrace, buildStudyIndex, StudyIndex, encodeColumns, decodeColumns, TRIAL_SUMMARY_VERSION, STUDY_INDEX_VERSION, type SessionSummary, type SessionInfo, type SummaryCondition, type SummaryContrast, type StudyIndexMeta, type StudySession, type StudyAddition, type RegionRow, type RegionTest, type SessionRow, type PooledTrace, type ColumnMeta } from "./trial-summary";
+export { populationMeasures, type TrialPopulation, type PopulationResult } from "./trial-population";

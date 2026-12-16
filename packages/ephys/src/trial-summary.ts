@@ -15,6 +15,7 @@
 import { binomialSf, binomialCi } from "@figlets/plots";
 import type { DerivedFiles } from "@figlets/derived-cache";
 import { contrastEffect, contrastText, type TrialPsth, type ContrastEffect } from "./trials";
+import type { PopulationResult } from "./trial-population";
 import type { Unit } from "./ephys";
 
 export const TRIAL_SUMMARY_VERSION = 1;
@@ -49,6 +50,8 @@ export type SessionSummary = {
   };
   /** regions in regions.bin order, with their unit counts */
   regions: { acr: string; units: number }[];
+  /** the design's population measures (decoding accuracy and Fano factor per condition) */
+  population?: PopulationResult[];
 };
 
 const r4 = (x: number) => (x === x ? Math.round(x * 1e4) / 1e4 : null);
@@ -104,6 +107,9 @@ export function summarizeTrialPsth(P: TrialPsth, units: Unit[], o: { session: Se
       base: us.map((u) => Math.round(B.mean[u.index] * 1000) / 1000), auc, p,
     },
     regions,
+    population: (D.population ?? []).map((p) => P.population(p.id, us.map((u) => u.index))!).filter(Boolean).map((r) => ({
+      ...r, accuracy: r.accuracy.map((x) => r4(x) ?? NaN), accuracySd: r.accuracySd.map((x) => r4(x) ?? NaN), fano: r.fano.map((x) => r4(x) ?? NaN),
+    })),
   };
   return { summary, files: new Map([["summary.json", enc(summary)], ["regions.bin", new Uint8Array(sums.buffer)]]) };
 }
@@ -159,7 +165,7 @@ export function decodeColumns(buf: ArrayBuffer, n: number, columns: ColumnMeta[]
 
 // ---------------------------------------------------------------------------------- the index
 
-export type StudySession = SessionInfo & { summary: string; nUnits: number };
+export type StudySession = SessionInfo & { summary: string; nUnits: number; population?: PopulationResult[] };
 export type StudyIndexMeta = {
   version: number; kind: "trial-study-index"; design: string; summaryVersion: number; generation: number; builtAt: string;
   binS: number; alignments: SummaryAlignment[]; windows: SessionSummary["windows"]; baseline: string | null;
@@ -237,7 +243,7 @@ export function buildStudyIndex(o: { base?: StudyIndex | null; add: StudyAdditio
   }
   for (const a of add) {
     const S = a.summary, U = S.units, si = sessions.length;
-    sessions.push({ ...S.session, summary: a.prefix, nUnits: U.row.length });
+    sessions.push({ ...S.session, summary: a.prefix, nUnits: U.row.length, ...(S.population?.length ? { population: S.population } : {}) });
     for (let i = 0; i < U.row.length; i++) {
       cols.session.push(si); cols.row.push(U.row[i]);
       cols.probe.push(str("probe", U.probe[i])); cols.region.push(str("region", U.region[i])); cols.beryl.push(str("beryl", U.beryl[i]));

@@ -158,6 +158,10 @@ If the design needs more than the trials (e.g. each tone's pupil and running sta
 a `DerivedSet` (shared through the cache, computed once) and build the design from it, in `prepare`
 and on the session page (see examples/auditory-cortex/src/data.ts, `ToneStates`).
 
+Population measures (`TrialDesign.population`): decode stimulus classes from all units together
+within each condition (e.g. tone frequency at each arousal level), with the Fano factor; they go
+into the summaries and the study view's Population tab, each session a line across the conditions.
+
 Tests (`TrialContrast`): two groups of trials (`a`, `b`: Mann–Whitney, effect ROC area), a window
 against a baseline window on the same trials (`kind: "baseline"`: signed-rank), or across groups
 (`kind: "across"`: Kruskal–Wallis, effect ε²); `within` restricts any of them to one group (e.g.

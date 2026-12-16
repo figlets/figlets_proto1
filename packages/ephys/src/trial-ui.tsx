@@ -33,9 +33,9 @@ export function useSelectivityMetrics(psth: TrialPsth, view: UnitView) {
   }, [st.ready, view.list.length, psth, view]);
 }
 
-type Tab = "regions" | "heatmap" | "selectivity" | "unit" | "region" | "trial";
+type Tab = "regions" | "heatmap" | "selectivity" | "population" | "unit" | "region" | "trial";
 const TABS: [Tab, string, string][] = [
-  ["regions", "Regions", "Population PSTHs per brain region"], ["heatmap", "Heatmap", "Every unit's PSTH"], ["selectivity", "Selectivity", "Which units tell the conditions apart"],
+  ["regions", "Regions", "Population PSTHs per brain region"], ["heatmap", "Heatmap", "Every unit's PSTH"], ["selectivity", "Selectivity", "Which units tell the conditions apart"], ["population", "Population", "Decoding the stimulus from all the units together, per condition, and how variable their responses are"],
   ["unit", "Unit raster", "The focused unit's spikes in every trial"], ["region", "Region raster", "Every trial, the shown units of one region pooled (their rate as a colour strip)"],
   ["trial", "Trial raster", "Every unit's spikes in the trial at the playhead"],
 ];
@@ -57,11 +57,11 @@ export function TrialAnalysisPanel({ psth, view, design, regionColor = () => "#9
   useSelectivityMetrics(psth, view);
   const [tab, setTab] = useState<Tab>(() => (TABS.some(([t]) => t === initialTab) ? (initialTab as Tab) : "regions"));
   const units = V.shown.order.map((i) => V.list[i]).filter((u) => u && (!st.ready || u.index < psth.nUnits));
-  const needsPsth = tab === "regions" || tab === "heatmap" || tab === "selectivity";
+  const needsPsth = tab === "regions" || tab === "heatmap" || tab === "selectivity" || tab === "population";
   return (
     <div className="fg-units" style={{ overflow: "hidden" }}>
       <div className="fg-units-filters">
-        {TABS.filter(([t]) => D || (t !== "unit" && t !== "region" && t !== "trial")).map(([t, l, h]) => <button key={t} title={h} className={`fg-chip${tab === t ? " on" : ""}`} onClick={() => setTab(t)}>{l}</button>)}
+        {TABS.filter(([t]) => (D || (t !== "unit" && t !== "region" && t !== "trial")) && (t !== "population" || !!D?.population?.length)).map(([t, l, h]) => <button key={t} title={h} className={`fg-chip${tab === t ? " on" : ""}`} onClick={() => setTab(t)}>{l}</button>)}
         <span style={{ flex: 1 }} />
         <span className="fg-dim" title="The units shown in the Units panel (filter them there)">{units.length} of {V.list.length} units</span>
       </div>
@@ -70,6 +70,7 @@ export function TrialAnalysisPanel({ psth, view, design, regionColor = () => "#9
         {st.ready && tab === "regions" && <Regions psth={psth} view={view} units={units} regionColor={regionColor} />}
         {st.ready && tab === "heatmap" && <Population psth={psth} view={view} units={units} onUnit={onUnit} />}
         {st.ready && tab === "selectivity" && <Selectivity psth={psth} view={view} units={units} regionColor={regionColor} regionOf={regionOfUnit} onColorBy={onColorBy} initial={initialContrast} />}
+        {st.ready && tab === "population" && <PopulationMeasures psth={psth} />}
         {D && tab === "unit" && <UnitTrialRaster design={D} ephys={psth.ephys} view={view} onShowRaw={onShowRaw} />}
         {D && tab === "region" && <RegionTrialRaster design={D} ephys={psth.ephys} view={view} onShowRaw={onShowRaw} regionColor={regionColor} />}
         {D && tab === "trial" && <TrialUnitRaster design={D} ephys={psth.ephys} view={view} onShowRaw={onShowRaw} />}
@@ -246,6 +247,40 @@ function Selectivity({ psth, view, units, regionColor, regionOf, onColorBy, init
           ))}
         </tbody></table>
       </div>
+    </div>
+  );
+}
+
+/** The design's population measures: decoding accuracy per condition (with chance), and the Fano factor. */
+function PopulationMeasures({ psth }: { psth: TrialPsth }) {
+  const D = psth.design!, pops = D.population ?? [];
+  const rs = useMemo(() => pops.map((p) => psth.population(p.id)).filter((r): r is NonNullable<typeof r> => !!r), [psth, pops]);
+  if (!rs.length) return <div className="fg-dim">This design has no population measures.</div>;
+  return (
+    <div>
+      {rs.map((r) => {
+        const top = Math.max(r.chance * 1.5, ...r.accuracy.filter((v) => v === v).map((v, i) => v + (r.accuracySd[i] || 0))) * 1.05;
+        return (
+          <div key={r.id} style={{ marginBottom: 12, fontSize: 12 }}>
+            <b>{r.label}</b> <span className="fg-dim">· every unit of the session ({r.nUnits}), {r.perClass} trials per class in each condition</span>
+            {r.description && <div className="fg-dim" style={{ fontSize: 11.5, lineHeight: 1.45, margin: "2px 0 4px" }}>{r.description}</div>}
+            <div className="fg-dim" style={{ fontSize: 11, margin: "4px 0 2px" }}>cross-validated accuracy (± SD over random draws of the trials); dashed: chance ({Math.round(r.chance * 100)}%)</div>
+            {r.perClass ? r.conditions.map((c, i) => (
+              <div key={c.id} className="fg-row" style={{ gap: 6, margin: "2px 0" }}>
+                <span style={{ width: 110, color: c.color, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.label}</span>
+                <span style={{ position: "relative", flex: 1, height: 12, background: "rgba(255,255,255,0.05)", borderRadius: 2 }}>
+                  <span style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${(100 * r.accuracy[i]) / top}%`, background: c.color, opacity: 0.85, borderRadius: 2 }} />
+                  <span style={{ position: "absolute", top: 4, height: 4, left: `${(100 * (r.accuracy[i] - r.accuracySd[i])) / top}%`, width: `${(200 * r.accuracySd[i]) / top}%`, background: "#fff", opacity: 0.6 }} />
+                  <span style={{ position: "absolute", top: -2, bottom: -2, left: `${(100 * r.chance) / top}%`, borderLeft: "1px dashed #c9d4e0" }} />
+                </span>
+                <span style={{ width: 44, textAlign: "right" }}>{r.accuracy[i] === r.accuracy[i] ? `${(100 * r.accuracy[i]).toFixed(1)}%` : "–"}</span>
+                <span className="fg-dim" style={{ width: 70, textAlign: "right" }} title="Fano factor: variance ÷ mean of each unit's count, averaged over units and classes">Fano {r.fano[i] === r.fano[i] ? r.fano[i].toFixed(2) : "–"}</span>
+              </div>
+            )) : <div className="fg-dim">Too few trials per class in some condition.</div>}
+          </div>
+        );
+      })}
+      <div className="fg-dim" style={{ fontSize: 11 }}>Decoder: nearest class centroid on each unit's z-scored count, 5-fold cross-validation, 10 random draws of equal numbers of trials per class and condition. A simple linear decoder: compare the conditions with it, not the numbers with other studies.</div>
     </div>
   );
 }

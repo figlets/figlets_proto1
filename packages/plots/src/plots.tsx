@@ -498,3 +498,71 @@ export function DotStrip({ rows, range, marks = [], rowHeight = 30, labelWidth =
     </div>
   );
 }
+
+/** An item of PairedLines: its value in each condition, and what hovering it says. */
+export type PairedItem = { id: string | number; values: ArrayLike<number>; title?: string };
+
+/**
+ * One value per condition for many items (e.g. each session's decoding accuracy at low, middle and
+ * high arousal): a faint line per item joining its conditions, the mean across items ± SEM in bold,
+ * and an optional dashed reference (e.g. chance). Hover a line for its title; click to pick it.
+ */
+export function PairedLines({ labels, colors, items, range, reference, fitReference = true, height = 170, unit = "", fmt = (v) => `${+v.toFixed(2)}`, highlight, onPick, empty = "no data" }: {
+  labels: string[]; colors?: string[]; items: PairedItem[]; range?: [number, number]; reference?: { value: number; label: string };
+  /** stretch the axis to include the reference (false: draw it only if it falls within the data's range) */
+  fitReference?: boolean;
+  height?: number; unit?: string; fmt?: (v: number) => string; highlight?: string | number | null; onPick?: (id: string | number) => void; empty?: string;
+}) {
+  const C = labels.length;
+  const [lo, hi] = useMemo(() => {
+    if (range) return range;
+    let a = Infinity, b = -Infinity;
+    for (const it of items) for (let i = 0; i < C; i++) { const v = it.values[i]; if (v === v) { a = Math.min(a, v); b = Math.max(b, v); } }
+    if (reference && fitReference) { a = Math.min(a, reference.value); b = Math.max(b, reference.value); }
+    if (a === Infinity) return [0, 1] as [number, number];
+    const pad = (b - a) * 0.08 || 0.05; return [a - pad, b + pad] as [number, number];
+  }, [items, range?.join(), reference?.value, fitReference, C]);
+  const L = 44, R = 44, T = 8, B = 20;
+  const geom = (w: number, h: number) => ({ X: (i: number) => L + (C > 1 ? (i / (C - 1)) * (w - L - R) : (w - L - R) / 2), Y: (v: number) => T + (1 - (v - lo) / (hi - lo || 1)) * (h - T - B) });
+  const wRef = useRef(0);
+  const pick = (px: number, py: number) => {
+    const { X, Y } = geom(wRef.current, height); let best: PairedItem | null = null, bd = 64;
+    for (const it of items) for (let i = 0; i < C - 1; i++) {
+      const v0 = it.values[i], v1 = it.values[i + 1]; if (!(v0 === v0 && v1 === v1)) continue;
+      const x0 = X(i), x1 = X(i + 1); if (px < x0 - 4 || px > x1 + 4) continue;
+      const f = Math.max(0, Math.min(1, (px - x0) / (x1 - x0))), y = Y(v0 + f * (v1 - v0)), d = (y - py) ** 2;
+      if (d < bd) { bd = d; best = it; }
+    }
+    return best as PairedItem | null;
+  };
+  const [tip, setTip] = useState("");
+  return (
+    <div title={tip} style={{ cursor: onPick ? "pointer" : undefined }} onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTip(pick(e.clientX - r.left, e.clientY - r.top)?.title ?? ""); }}>
+      <CanvasPlot height={height} deps={[items, lo, hi, highlight, labels.join(), reference?.value]} onClick={onPick ? (x, y) => { const it = pick(x, y); if (it) onPick(it.id); } : undefined} draw={(g, w, h) => {
+        wRef.current = w;
+        if (!items.length || C < 1) { note(g, empty, h); return; }
+        const { X, Y } = geom(w, h);
+        g.font = PLOT.font; g.strokeStyle = PLOT.grid; g.lineWidth = 1;
+        for (const t of niceTicks(lo, hi, 4)) { const y = Math.round(Y(t)) + 0.5; g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke(); label(g, fmt(t), L - 4, y - 5, "right"); }
+        if (unit) label(g, unit, 2, 0);
+        labels.forEach((s, i) => label(g, s, X(i), h - B + 5, "center", colors?.[i] ?? PLOT.text));
+        if (reference && reference.value >= lo && reference.value <= hi) { const y = Math.round(Y(reference.value)) + 0.5; g.strokeStyle = "#c9d4e0"; g.globalAlpha = 0.6; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; label(g, reference.label, w - R, y - 12, "right", "#c9d4e0"); }
+        // each item, faint
+        for (const it of items) {
+          const on = highlight != null && it.id === highlight;
+          g.strokeStyle = on ? "#ffffff" : "rgba(160,180,210,0.35)"; g.lineWidth = on ? 2 : 1; g.beginPath(); let started = false;
+          for (let i = 0; i < C; i++) { const v = it.values[i]; if (!(v === v)) { started = false; continue; } if (started) g.lineTo(X(i), Y(v)); else { g.moveTo(X(i), Y(v)); started = true; } }
+          g.stroke();
+          for (let i = 0; i < C; i++) { const v = it.values[i]; if (v === v) { g.fillStyle = on ? "#ffffff" : colors?.[i] ?? PLOT.color; g.globalAlpha = on ? 1 : 0.6; g.beginPath(); g.arc(X(i), Y(v), on ? 3 : 2, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; } }
+        }
+        // the mean ± SEM
+        const mean: number[] = [], sem: number[] = [];
+        for (let i = 0; i < C; i++) { const xs = items.map((it) => it.values[i]).filter((v) => v === v); const m = xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length); mean.push(xs.length ? m : NaN); sem.push(xs.length > 1 ? Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1) / xs.length) : 0); }
+        g.strokeStyle = "#ffd36b"; g.lineWidth = 2.5; g.beginPath();
+        mean.forEach((m, i) => { if (m === m) { if (i) g.lineTo(X(i), Y(m)); else g.moveTo(X(i), Y(m)); } }); g.stroke();
+        mean.forEach((m, i) => { if (!(m === m)) return; g.fillStyle = "#ffd36b"; g.fillRect(X(i) - 1, Y(m + sem[i]), 2, Y(m - sem[i]) - Y(m + sem[i])); g.beginPath(); g.arc(X(i), Y(m), 4, 0, Math.PI * 2); g.fill(); });
+        g.lineWidth = 1;
+      }} />
+    </div>
+  );
+}

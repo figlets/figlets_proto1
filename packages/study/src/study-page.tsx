@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { divergingRgb, sequentialRgb, rgbCss, fmtBytes, errText, categoricalColor } from "@figlets/core";
 import { Panel, SplitPane, useDomTips, type TipContent } from "@figlets/layout";
 import { Scene3D, StageLayer, type CameraView } from "@figlets/scene3d";
-import { PsthLines, DotStrip } from "@figlets/plots";
+import { PsthLines, DotStrip, PairedLines, signedRank } from "@figlets/plots";
 import { AtlasMapLayer, parseSummary, summaryTrace, effectOf, type AllenAtlas, type StudyIndex, type RegionRow, type SessionRow, type SummaryContrast, type ContrastEffect } from "@figlets/ephys";
 import { sessionUrl as sessionUrlOf, batchPage, type StudyConfig } from "./config";
 import { loadCachedIndex, localIndex, fetchSummary, type LoadedIndex } from "./data";
@@ -18,7 +18,7 @@ import "./study.css";
 export const NOT_REGIONS = new Set(["root", "void", "unknown", "", "fiber tracts", "VS"]);
 const PALETTE = ["#7fb2ff", "#c792ea", "#5fd08a", "#ff9e64", "#ffd36b", "#5ec2ff", "#ff7fa0", "#b5e07a", "#e6a1ff", "#9aa7b8"];
 const pctTxt = (x: number) => `${(100 * x).toFixed(x < 0.1 ? 1 : 0)}%`;
-const pTxt = (p: number) => (p < 1e-4 ? p.toExponential(0) : p < 0.01 ? p.toFixed(4) : p.toFixed(2));
+const pTxt = (p: number) => (p < 1e-300 ? "< 1e-300" : p < 1e-4 ? p.toExponential(0) : p < 0.01 ? p.toFixed(4) : p.toFixed(2));
 /** a short name for a test's per-unit value */
 const shortName = (E: ContrastEffect) => (E.kind === "across" ? "ε²" : E.kind === "baseline" ? "P(↑)" : "AUC");
 
@@ -84,7 +84,8 @@ function Study({ c, L, o }: { c: StudyConfig; L: LoadedIndex; o: StudyPageOption
   const [level, setLevel] = useState<Level>("fine");
   const [alpha, setAlpha] = useState(0.01);
   const [minUnits, setMinUnits] = useState(20);
-  const [left, setLeft] = useState<"regions" | "sessions">("regions");
+  const [left, setLeft] = useState<"regions" | "sessions" | "population">("regions");
+  const pops = useMemo(() => populationsOf(I), [I]);
   // what the detail panel shows (a region or a session), and what it showed before (for "back")
   const [focus, setFocusRaw] = useState<Focus>(null);
   const [back, setBack] = useState<Focus>(null);
@@ -135,24 +136,26 @@ function Study({ c, L, o }: { c: StudyConfig; L: LoadedIndex; o: StudyPageOption
         <a href={batchPage(c)} title="The batch job that summarises every session and builds this index">Batch job</a>
         <a href={`https://dandiarchive.org/dandiset/${c.dandiset}`} target="_blank" rel="noopener">DANDI</a>
       </div>
-      <Claim x={ctx} rows={tested} C={C} bonf={bonf} setTest={setTest} about={o.about} />
+      <Claim x={ctx} rows={tested} C={C} bonf={bonf} setTest={setTest} about={o.about} pops={pops} onPopulation={() => setLeft("population")} />
       <div style={{ flex: 1, minHeight: 0 }}>
         <SplitPane direction="row" sizes={[0.47, 0.53]} storageKey={`${c.key}-study-main`}>
           <Panel title={<span className="fg-row" style={{ gap: 4 }}>
               <button className={`fg-chip${left === "regions" ? " on" : ""}`} onClick={() => setLeft("regions")} title="Pooled over sessions, per region">Regions</button>
               <button className={`fg-chip${left === "sessions" ? " on" : ""}`} onClick={() => setLeft("sessions")} title="Per session: how much the results vary">Sessions</button>
+              {pops.length > 0 && <button className={`fg-chip${left === "population" ? " on" : ""}`} onClick={() => setLeft("population")} title="Population measures per session and condition: decoding accuracy, variability">Population</button>}
             </span>} flush actions={<span className="fg-dim" style={{ fontSize: 11 }}>{left === "regions" ? `${tested.length} with ≥ ${minUnits} units` : `${sessionRows.length} sessions`}</span>}>
             <div className="fg-units">
-              <div className="fg-units-filters">
+              {left !== "population" && <div className="fg-units-filters">
                 {left === "regions" && o.divisions && <label title={`Regions, or ${o.divisions.label.toLowerCase()}`}>
                   <select value={level} onChange={(e) => setLevel(e.target.value as Level)}><option value="fine">Regions</option><option value="coarse">{o.divisions.label}</option></select>
                 </label>}
                 <label title="A unit counts as selective if its test's p is below this">p &lt; <select value={alpha} onChange={(e) => setAlpha(Number(e.target.value))}>{[0.05, 0.01, 0.001].map((a) => <option key={a} value={a}>{a}</option>)}</select></label>
                 {left === "regions" && <label title="Regions with fewer units are left out">≥ <select value={minUnits} onChange={(e) => setMinUnits(Number(e.target.value))}>{[5, 10, 20, 50, 100].map((a) => <option key={a}>{a}</option>)}</select> units</label>}
-              </div>
+              </div>}
               {left === "regions"
                 ? <RegionTable x={ctx} rows={sorted} C={C} bonf={bonf} sort={sort} setSort={setSort} selected={region} onSelect={(r) => setRegion(r === region ? null : r)} />
-                : <SessionsTab x={ctx} rows={sessionRows} selected={session} onSelect={(si) => (si === session ? setFocus(null) : openSession(si))} />}
+                : left === "sessions" ? <SessionsTab x={ctx} rows={sessionRows} selected={session} onSelect={(si) => (si === session ? setFocus(null) : openSession(si))} />
+                : <PopulationTab x={ctx} pops={pops} selected={session} onSelect={(si) => (si === session ? setFocus(null) : openSession(si))} />}
             </div>
           </Panel>
           {atlas ? (
@@ -172,7 +175,7 @@ function Study({ c, L, o }: { c: StudyConfig; L: LoadedIndex; o: StudyPageOption
 const sessionName = (s?: { subject?: string; id: string }) => (s ? (s.subject ? `sub-${s.subject}` : s.id) : "");
 
 /** For each test: in how many regions do more units pass it than chance? */
-function Claim({ x, rows, C, bonf, setTest, about }: { x: Ctx; rows: RegionRow[]; C: SummaryContrast[]; bonf: number; setTest: (t: string) => void; about?: ReactNode }) {
+function Claim({ x, rows, C, bonf, setTest, about, pops = [], onPopulation }: { x: Ctx; rows: RegionRow[]; C: SummaryContrast[]; bonf: number; setTest: (t: string) => void; about?: ReactNode; pops?: Population[]; onPopulation?: () => void }) {
   const word = x.level === "coarse" ? "divisions" : rows.length === 1 ? "region" : "regions";
   return (
     <div className="fg-card" style={{ fontSize: 12.5 }}>
@@ -186,6 +189,16 @@ function Claim({ x, rows, C, bonf, setTest, about }: { x: Ctx; rows: RegionRow[]
               <span className="v"><b>{above}</b> of {rows.length} {word}</span>
               <span className="bar"><span style={{ width: `${rows.length ? (100 * above) / rows.length : 0}%`, background: x.testColor(c.id) }} /></span>
               <span className="fg-dim">{pctTxt(n ? s / n : 0)} of units (chance {pctTxt(x.alpha)})</span>
+            </button>
+          );
+        })}
+        {pops.filter((p) => p.items.length).map((p) => {
+          const best = p.labels.map((_, i) => p.items.filter((it) => argmax(it.accuracy) === i).length);
+          return (
+            <button key={`pop-${p.id}`} className="fg-claim" onClick={onPopulation} title={`${p.description ?? ""}\n\nEach session's cross-validated accuracy per condition; the card counts in how many sessions each condition is the best decoded. Click for the details.`}>
+              <span className="t" style={{ color: "#ffd36b" }}>{p.label}</span>
+              <span className="v">best decoded: {p.labels.map((l, i) => <span key={l}>{i ? " · " : ""}<span style={{ color: p.colors[i] }}>{l.replace(/ arousal$/, "")}</span> <b>{best[i]}</b></span>)}</span>
+              <span className="fg-dim">of {p.items.length} sessions (chance accuracy {pctTxt(p.chance)})</span>
             </button>
           );
         })}
@@ -322,6 +335,15 @@ function SessionDetail({ x, si, row, all, group, inBrain, onRegion }: {
             <td className="fg-dim">{k != null ? `higher than ${k}% of sessions` : ""}</td>
           </tr>); })}</tbody></table>}
       </div>
+      {(s.population ?? []).map((r) => (
+        <div key={r.id} style={{ padding: "4px 10px" }}>
+          <b style={{ fontSize: 12 }}>{r.label}</b> <span className="fg-dim">({r.nUnits} units, {r.perClass} tones per class, chance {pctTxt(r.chance)})</span>
+          <table className="fg-study-mini"><tbody>
+            <tr><td className="fg-dim">accuracy</td>{r.conditions.map((c, i) => <td key={c.id} className="num"><span style={{ color: c.color }}>{c.label}</span> {num(r.accuracy[i]) === num(r.accuracy[i]) ? pctTxt(num(r.accuracy[i])) : "–"}</td>)}</tr>
+            <tr><td className="fg-dim">Fano factor</td>{r.conditions.map((c, i) => <td key={c.id} className="num">{num(r.fano[i]) === num(r.fano[i]) ? num(r.fano[i]).toFixed(2) : "–"}</td>)}</tr>
+          </tbody></table>
+        </div>
+      ))}
       {regions.length > 1 && <>
         <RegionTable x={x} rows={sorted} C={C} bonf={0.01 / Math.max(1, regions.length)} sort={sort} setSort={setSort} selected={null} onSelect={onRegion} />
         <div className="fg-dim" style={{ fontSize: 11, padding: "4px 10px" }}>This session's units only; click a region for it across every session.</div>
@@ -530,6 +552,79 @@ function RegionDetail({ x, row, bonf, onSession, defaultSplit }: { x: Ctx; row: 
           <td className="fg-dim">{u.beryl}</td>
           <td className="num">{E ? shortName(E) : ""} {u.auc[test].toFixed(2)}</td><td className="num">p {pTxt(u.p[test])}</td><td className="num fg-dim">{u.rate.toFixed(1)} Hz</td>
         </tr>); })}</tbody></table>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------- population
+
+/** a population measure across the sessions that have it */
+type Population = {
+  id: string; label: string; description?: string; chance: number; labels: string[]; colors: string[];
+  items: { si: number; session: { id: string; subject?: string; date?: string }; accuracy: number[]; accuracySd: number[]; fano: number[]; perClass: number; nUnits: number }[];
+};
+const num = (v: unknown) => (v == null ? NaN : Number(v));
+const argmax = (v: number[]) => { let b = -1, bv = -Infinity; v.forEach((x, i) => { if (x === x && x > bv) { bv = x; b = i; } }); return b; };
+function populationsOf(I: StudyIndex): Population[] {
+  const by = new Map<string, Population>();
+  I.meta.sessions.forEach((s, si) => {
+    for (const r of s.population ?? []) {
+      let P = by.get(r.id);
+      if (!P) by.set(r.id, (P = { id: r.id, label: r.label, description: r.description, chance: r.chance, labels: r.conditions.map((c) => c.label), colors: r.conditions.map((c) => c.color), items: [] }));
+      if (r.conditions.length !== P.labels.length) continue;
+      P.items.push({ si, session: s, accuracy: r.accuracy.map(num), accuracySd: r.accuracySd.map(num), fano: r.fano.map(num), perClass: r.perClass, nUnits: r.nUnits });
+    }
+  });
+  return [...by.values()].map((P) => ({ ...P, items: P.items.filter((it) => it.accuracy.some((v) => v === v)) }));
+}
+/** "middle vs low: higher in 10 of 15 sessions, signed-rank p = 0.04" for each pair of neighbouring conditions */
+function pairs(P: Population, key: "accuracy" | "fano") {
+  const out: { a: number; b: number; higher: number; n: number; p: number }[] = [];
+  for (let i = 0; i + 1 < P.labels.length; i++) {
+    const it = P.items.filter((x) => x[key][i] === x[key][i] && x[key][i + 1] === x[key][i + 1]);
+    const r = signedRank(it.map((x) => x[key][i + 1]), it.map((x) => x[key][i]));
+    out.push({ a: i + 1, b: i, higher: it.filter((x) => x[key][i + 1] > x[key][i]).length, n: it.length, p: r.p });
+  }
+  return out;
+}
+function PopulationTab({ x, pops, selected, onSelect }: { x: Ctx; pops: Population[]; selected: number | null; onSelect: (si: number) => void }) {
+  return (
+    <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "6px 8px", fontSize: 12.5 }}>
+      {pops.map((P) => (
+        <div key={P.id} style={{ marginBottom: 14 }}>
+          <div><b>{P.label}</b> <span className="fg-dim">· {P.items.length} session{P.items.length === 1 ? "" : "s"}</span></div>
+          {!P.items.length && <div className="fg-dim" style={{ fontSize: 11.5 }}>No session has enough trials in every condition (at least 10 per class).</div>}
+          {P.description && <div className="fg-dim" style={{ fontSize: 11.5, lineHeight: 1.45, margin: "2px 0 6px" }}>{P.description}</div>}
+          {(["accuracy", "fano"] as const).map((key) => {
+            const st = pairs(P, key);
+            return (
+              <div key={key} style={{ marginTop: 6 }}>
+                <div className="fg-row" style={{ gap: 8 }}>
+                  <b style={{ fontSize: 12 }}>{key === "accuracy" ? "Decoding accuracy" : "Variability (Fano factor)"}</b>
+                  <span className="fg-dim">{key === "accuracy" ? `cross-validated, equal trials per class in every condition (chance ${pctTxt(P.chance)}); each line a session, bold: mean ± SEM` : "variance ÷ mean of each unit's response count, per tone class; lower = less variable"}</span>
+                </div>
+                <PairedLines labels={P.labels} colors={P.colors} reference={key === "accuracy" ? { value: P.chance, label: "chance" } : undefined} fitReference={false}
+                  items={P.items.map((it) => ({ id: it.si, values: it[key], title: `${sessionName(it.session)} ${it.session.date ?? ""}: ${it[key].map((v, i) => `${P.labels[i]} ${key === "accuracy" ? pctTxt(v) : v.toFixed(2)}`).join(", ")} (${it.nUnits} units, ${it.perClass} tones per class)` }))}
+                  fmt={(v) => (key === "accuracy" ? `${Math.round(v * 100)}%` : v.toFixed(2))} highlight={selected} onPick={(id) => onSelect(Number(id))} />
+                <div className="fg-dim" style={{ fontSize: 11.5 }}>
+                  {st.map((r) => <div key={r.a}>{P.labels[r.a]} vs {P.labels[r.b]}: higher in <b style={{ color: "var(--fg-text)" }}>{r.higher} of {r.n}</b> sessions, signed-rank p = {pTxt(r.p)}</div>)}
+                </div>
+              </div>
+            );
+          })}
+          <table className="fg-study-mini" style={{ marginTop: 8 }}>
+            <thead><tr><td className="fg-dim">session</td>{P.labels.map((l, i) => <td key={l} className="num" style={{ color: P.colors[i] }}>{l.replace(/ arousal$/, "")}</td>)}<td className="fg-dim num">Fano</td><td className="fg-dim num">units</td><td className="fg-dim num">per class</td></tr></thead>
+            <tbody>{P.items.map((it) => (
+              <tr key={it.si} style={{ cursor: "pointer", background: selected === it.si ? "rgba(127,178,255,0.14)" : undefined }} onClick={() => onSelect(it.si)}>
+                <td>{sessionName(it.session)} <span className="fg-dim">{it.session.date}</span></td>
+                {it.accuracy.map((v, i) => <td key={i} className="num" style={{ fontWeight: argmax(it.accuracy) === i ? 700 : 400 }}>{v === v ? pctTxt(v) : "–"}</td>)}
+                <td className="num fg-dim">{it.fano.map((v) => (v === v ? v.toFixed(2) : "–")).join(" / ")}</td>
+                <td className="num fg-dim">{it.nUnits}</td><td className="num fg-dim">{it.perClass}</td>
+              </tr>))}</tbody>
+          </table>
+        </div>
+      ))}
+      <div className="fg-dim" style={{ fontSize: 11 }}>Bold: the best-decoded condition of each session. Click a session for its details.</div>
     </div>
   );
 }
