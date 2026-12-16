@@ -2,7 +2,7 @@
 // ratio and redraws; the plots below are built on it and take plain arrays, so they work with any
 // data. `live` plots redraw every frame from the shared clock (e.g. to move a playhead).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { useClockFrame, divergingRgb, type FrameContext } from "@figlets/core";
+import { useClockFrame, divergingRgb, sequentialRgb, type FrameContext } from "@figlets/core";
 import { correlogram, psth, alignedRows, histogram, quantileRange, alignedCounts, trialMean, smooth } from "./stats";
 
 export const PLOT = { text: "#6f7b8c", grid: "rgba(255,255,255,0.08)", now: "#ffd36b", font: "10px Inter, system-ui, sans-serif", color: "#7fb2ff" };
@@ -319,7 +319,11 @@ function alignedRowsWindow(spikes: ArrayLike<number>, events: ArrayLike<number>,
  * One row of a RowRaster: spike times (in the raster's x units), colours, marks (short bars at the
  * row's own events), and `group`: consecutive rows with the same group get one label in the left margin.
  */
-export type RasterRow = { times: ArrayLike<number>; color?: string; strip?: string; marks?: { t: number; color: string }[]; sep?: boolean; title?: string; group?: string };
+/**
+ * A row of a RowRaster: spike times as ticks, and/or `heat`: values in [0, 1] in equal bins spanning
+ * the raster's range, drawn as a colour strip (e.g. a population's rate, too dense for ticks).
+ */
+export type RasterRow = { times: ArrayLike<number>; heat?: ArrayLike<number>; color?: string; strip?: string; marks?: { t: number; color: string }[]; sep?: boolean; title?: string; group?: string };
 /** A vertical line across every row, with an optional label at the top. */
 export type RasterMark = { t: number; color: string; label?: string };
 
@@ -352,6 +356,14 @@ export function RowRaster({ rows, range, rowHeight = 3, minHeight = 100, color =
       <CanvasPlot height={height} deps={[rows, a, b, marks, highlight, color]} draw={(g, w, h) => {
         if (!rows.length) { note(g, empty, Math.min(h, 60)); return; }
         const { rh, X, rowY } = geom(w), tickH = Math.max(1, rh > 3 ? rh - 1 : rh);
+        // heat rows: one image (bins × rows), stretched over the plot without smoothing
+        const nb = Math.max(0, ...rows.map((r) => r.heat?.length ?? 0));
+        if (nb) {
+          const img = new ImageData(nb, rows.length);
+          rows.forEach((r, i) => { const v = r.heat; if (!v) return; for (let k = 0; k < v.length; k++) { const x = v[k]; if (!(x === x)) continue; const c = sequentialRgb(Math.max(0, Math.min(1, x))), o = 4 * (i * nb + k); img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255; } });
+          const off = document.createElement("canvas"); off.width = nb; off.height = rows.length; off.getContext("2d")!.putImageData(img, 0, 0);
+          g.imageSmoothingEnabled = false; g.drawImage(off, X(a), top, X(b) - X(a), rowY(rows.length) - top); g.imageSmoothingEnabled = true;
+        }
         if (highlight >= 0 && highlight < rows.length) { g.fillStyle = "rgba(127,178,255,0.22)"; g.fillRect(0, rowY(highlight), w, Math.max(2, rh)); }
         // labels left to right, each on the first of two lines where it doesn't overlap the previous one
         const ends = [-Infinity, -Infinity]; g.font = PLOT.font;

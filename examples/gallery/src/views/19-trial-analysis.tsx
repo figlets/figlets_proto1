@@ -1,6 +1,7 @@
 // Trial-aligned analysis: spikes around a per-trial event, split into groups of trials. SplitAligned
 // shows one unit (raster grouped by condition over one PSTH per group); RowRaster shows it in every
-// trial, one row each (click to seek there); alignedCounts + trialMean +
+// trial, one row each (click to seek there), or, with `heat` rows, a pooled population's rate per
+// trial (like the IBL example's region raster); alignedCounts + trialMean +
 // PsthLines build population PSTHs; Heatmap (diverging) shows every unit at once; mannWhitney gives
 // each unit's ROC area between two groups. On a real session, @figlets/ephys's TrialPsth computes all
 // of this for every unit in one pass over the spike chunks and caches it, and TrialAnalysisPanel shows
@@ -57,7 +58,18 @@ export default function TrialAnalysisView() {
     }
     return out;
   }, [D, u, by]);
-  if (!D || !pop) return <div className="g-note">Loading the trials…</div>;
+  // the stimulus-driven units pooled: their mean rate per unit in every trial, as heat rows
+  const pooled = useMemo(() => {
+    if (!D) return null;
+    const ws = units.filter((w) => w.kind === "stimulus-driven"), c = trials.cols;
+    let nb = 0; const sum: Float32Array[] = [];
+    for (const w of ws) { const r = alignedCounts(w.spikes, D.events, W[0], W[1], BIN); nb = r.nBins; D.all.forEach((k) => { sum[k] ??= new Float32Array(nb); for (let b = 0; b < nb; b++) sum[k][b] += r.counts[k * nb + b] / (ws.length * BIN); }); }
+    const vmax = Math.max(1, ...sum.flatMap((r) => Array.from(r))) * 0.8, out: (RasterRow & { k: number })[] = [];
+    for (const g of by === "contrast" ? D.contrast : D.side) [...g.trials].sort((x, y) => (c.feedback[x] - c.stimOn[x]) - (c.feedback[y] - c.stimOn[y])).forEach((k, i) =>
+      out.push({ k, times: [], heat: Float32Array.from(sum[k], (x) => x / vmax), strip: g.color, sep: i === 0, group: `${g.label} (${g.trials.length})`, title: `trial ${k + 1} · ${g.label}` }));
+    return { rows: out, n: ws.length, vmax };
+  }, [D, by]);
+  if (!D || !pop || !pooled) return <div className="g-note">Loading the trials…</div>;
   const groups = by === "contrast" ? D.contrast : D.side;
   const popTraces: Trace[] = [
     { label: "stimulus-driven units", color: "#5ec2ff", ...meanSem(pop.filter((p) => p.w.kind === "stimulus-driven").map((p) => p.z)) },
@@ -79,6 +91,12 @@ export default function TrialAnalysisView() {
               onPick={(r, x) => { clock.pause(); clock.seek(trials.cols.stimOn[rows[r].k] + x); }} axis="s from stimulus" />
           </div>
           <div className="g-note">Hover a row for the trial; click to seek there (the playhead shows on its trial).</div></div>
+        <div className="g-box"><h3>RowRaster with heat rows: the {pooled.n} stimulus-driven units pooled, every trial, grouped by {by}</h3>
+          <div style={{ maxHeight: 260, overflow: "auto" }}>
+            <RowRaster rows={pooled.rows} range={W} rowHeight={2} marks={[{ t: 0, color: "#ffffff", label: "stimulus" }]}
+              onPick={(r, x) => { clock.pause(); clock.seek(trials.cols.stimOn[pooled.rows[r].k] + x); }} axis="s from stimulus" />
+          </div>
+          <div className="g-note">Each row is a trial; the colour is the units' mean rate (0 to {pooled.vmax.toFixed(0)} Hz). A region's units pooled this way are the IBL example's Region raster.</div></div>
         <div className="g-box"><h3>PsthLines: population, z-scored to the pre-stimulus baseline (mean ± SEM across units)</h3>
           <PsthLines traces={popTraces} t0={W[0]} binS={BIN} unit="z" zero height={170} /></div>
         <div className="g-box"><h3>Heatmap (diverging): every unit's z-scored PSTH; click a row</h3>

@@ -154,7 +154,8 @@ are the model:
    between sessions, `sessionRows` (all units, or one region's with `keep`) in a `<DotStrip>`, and
    each session's own PSTH from its summary (`summaryTrace`, fetched on request).
 3. **Links**: open a session's page with `?session=…&analysis=1&unit=<row>&test=…&tab=…`; the
-   session page applies them once and drops them from the address.
+   session page drops them from the address and opens in its default state, with a banner that
+   offers what the link asked for (nothing heavy loads until it's clicked).
 
 ## 9. About this experiment
 

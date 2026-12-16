@@ -14,7 +14,7 @@ export { UnitsTable, UnitDetails, useUnitView, spikeTrain, useSpikeTrain, type A
 // trial-aligned analysis of every unit (cached derived set) and its panel
 export { TrialPsth, computeTrialPsth, regionPsths, designKey, trialAt, trialSpan, trialLabels, NORMALIZE, TRIAL_PSTH_VERSION, type TrialDesign, type TrialAlignment, type TrialGroup, type TrialSplit, type TrialWindow, type TrialContrast, type Normalize } from "./trials";
 export { TrialAnalysisPanel, useSelectivityMetrics } from "./trial-ui";
-export { UnitTrialRaster, TrialUnitRaster } from "./trial-rasters";
+export { UnitTrialRaster, TrialUnitRaster, RegionTrialRaster } from "./trial-rasters";
 // 3D (inside <Scene3D>)
 export { ProbeView, probeViewFrame, Brain, Spikes3D, type ProbeViewProps } from "./scene";
 export { ProbeViewLayer, FLY_POS } from "./flythrough/probe-view";

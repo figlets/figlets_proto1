@@ -22,10 +22,11 @@ import { iblDesign } from "./analysis";
 
 const params = new URL(location.href).searchParams;
 const sessionId = params.get("session") ?? DEFAULT_SESSION;
-// a link from the study view (study.html): open the trial analysis, optionally on a tab, with a unit
-// (NWB row) focused and the units coloured by a test. Applied once, then dropped from the address,
-// so a reload starts afresh (choices here don't outlive the page).
-const link = { analysis: params.get("analysis") === "1", unit: params.has("unit") ? Number(params.get("unit")) : null, test: params.get("test"), tab: params.get("tab") ?? undefined };
+// a link from the study view (study.html) asks for the trial analysis, optionally on a tab, with a unit
+// (NWB row) focused and the units coloured by a test. The page still opens in its default state (nothing
+// heavy loads by itself): a banner offers what the link asked for. Dropped from the address at once, so
+// a reload starts afresh (choices here don't outlive the page).
+const link = { analysis: params.get("analysis") === "1", unit: params.has("unit") ? Number(params.get("unit")) : null as number | null, test: params.get("test"), tab: params.get("tab") ?? undefined, contrast: params.get("test") ?? undefined };
 if (["analysis", "unit", "test", "tab"].some((k) => params.has(k))) {
   const q = new URLSearchParams(params); for (const k of ["analysis", "unit", "test", "tab"]) q.delete(k);
   history.replaceState(null, "", `?${q}`);
@@ -34,7 +35,7 @@ if (["analysis", "unit", "test", "tab"].some((k) => params.has(k))) {
 const bus = new AudioBus();
 for (const [id, label] of [["task", "Task sounds (cue, error, reward)"], ["stimulus", "Stimulus tone"], ["wheel", "Wheel"], ["licks", "Licks"], ["spikes", "Spikes"], ["raw", "Raw voltage"]]) bus.channel(id, label);
 // nothing below is fetched until switched on (wheel and licks are small and on by default)
-const elements = createElements({ wheel: true, licks: true, pupil: false, motion: false, video: false, brain: false, spikes: link.analysis, probeview: false, analysis: link.analysis });
+const elements = createElements({ wheel: true, licks: true, pupil: false, motion: false, video: false, brain: false, spikes: false, probeview: false, analysis: false });
 
 export function App() {
   useDomTips();
@@ -68,6 +69,10 @@ function Main({ S }: { S: IblSession }) {
   const [uploads, setUploads] = useState<UploadTask[]>([]);
   useEffect(() => { const add = (t: UploadTask) => setUploads((u) => [...u, t]); S.ephys.onUpload = add; psth.onUpload = add; }, [S, psth]);
   useEffect(() => { if (on.analysis) setElement(elements, "spikes", true); }, [on.analysis]);
+  // what a study-view link asked for: offered, not loaded (until "Open" or the user switches the analysis on)
+  const [fromStudy, setFromStudy] = useState(() => link.analysis || link.unit != null || !!link.test);
+  const dropLink = () => { link.unit = null; link.test = null; link.tab = undefined; link.contrast = undefined; setFromStudy(false); };
+  useEffect(() => { if (on.analysis) setFromStudy(false); }, [on.analysis]);
   // from a study-view link: focus the unit once the units are known
   useEffect(() => {
     if (link.unit == null) return;
@@ -114,7 +119,7 @@ function Main({ S }: { S: IblSession }) {
   // from a study-view link: colour the units by the test once the PSTHs are in, and show them in the brain
   useEffect(() => {
     if (!link.test) return;
-    const go = () => { if (!psth.ready) return false; const key = `m:auc_${link.test}`; link.test = null; setTimeout(() => { units.settings.set("colorBy", key); setElement(elements, "brain", true); setTimeout(() => fly(4), 700); }, 50); return true; };
+    const go = () => { if (!link.test) return true; if (!psth.ready) return false; const key = `m:auc_${link.test}`; link.test = null; setTimeout(() => { units.settings.set("colorBy", key); setElement(elements, "brain", true); setTimeout(() => fly(4), 700); }, 50); return true; };
     if (go()) return;
     const off = psth.onChange(() => { if (go()) off(); }); return () => { off(); };
   }, [psth, stage]);
@@ -167,6 +172,7 @@ function Main({ S }: { S: IblSession }) {
   return (
     <div style={{ position: "fixed", inset: 0, display: "flex", flexDirection: "column", padding: 8, gap: 8 }}>
       <Header S={S} onKeySaved={() => { S.ephys.retryDerived(); psth.retry(); }} />
+      {fromStudy && <StudyLinkBanner design={design} onOpen={() => { setFromStudy(false); setElement(elements, "analysis", true); }} onDismiss={dropLink} />}
       <div style={{ flex: 1, minHeight: 0 }}>
         <SplitPane direction="row" sizes={[0.62, 0.38]} storageKey="ibl-main">
           <SplitPane direction="column" sizes={[0.64, 0.36]} storageKey="ibl-left">
@@ -210,7 +216,7 @@ function Main({ S }: { S: IblSession }) {
           </SplitPane>
           {on.spikes ? (
             <SplitPane key={on.analysis ? "a" : "u"} direction="column" sizes={on.analysis ? [0.5, 0.2, 0.3] : [0.45, 0.55]} storageKey={on.analysis ? "ibl-right-analysis" : "ibl-right"}>
-              {on.analysis && <Panel title="Trial analysis" flush><TrialAnalysisPanel psth={psth} view={units} design={design} onShowRaw={showRaw} regionColor={(r) => brain.regionColor(r)} initialTab={link.tab} initialContrast={params.get("test") ?? undefined}
+              {on.analysis && <Panel title="Trial analysis" flush><TrialAnalysisPanel psth={psth} view={units} design={design} onShowRaw={showRaw} regionColor={(r) => brain.regionColor(r)} initialTab={link.tab} initialContrast={link.contrast}
                 onColorBy={() => { setElement(elements, "brain", true); setTimeout(() => fly(4), 700); }} /></Panel>}
               <Panel title="Units" flush actions={<SettingsButton settings={units.settings} />}><UnitsTable view={units} ephys={S.ephys} /></Panel>
               <Panel title="Focused unit" flush><UnitDetails view={units} ephys={S.ephys} alignTo={alignTo} design={design}
@@ -227,6 +233,22 @@ function Main({ S }: { S: IblSession }) {
           )}
         </SplitPane>
       </div>
+    </div>
+  );
+}
+
+/** "Opened from the study view: …" with a button that loads what the link asked for */
+function StudyLinkBanner({ design, onOpen, onDismiss }: { design: ReturnType<typeof iblDesign>; onOpen: () => void; onDismiss: () => void }) {
+  const test = design.contrasts?.find((c) => c.id === link.contrast);
+  const what = link.unit != null ? `unit ${link.unit} in the trial analysis${link.tab === "unit" ? " (its trial raster)" : ""}${test ? `, units coloured by ${test.label.toLowerCase()}` : ""}`
+    : `the trial analysis${test ? `, units coloured by ${test.label.toLowerCase()}` : ""}`;
+  return (
+    <div className="fg-card fg-row" style={{ gap: 10, flexWrap: "wrap", borderColor: "rgba(127,178,255,0.45)" }}>
+      <span>Opened from the <a href="./study.html">study view</a>.</span>
+      <button className="on" onClick={onOpen} title="Switches on Spikes and Trial analysis">Show {what}</button>
+      <span className="fg-dim">loads this session's spike times and trial PSTHs (from the shared cache, tens of MB)</span>
+      <span style={{ flex: 1 }} />
+      <button onClick={onDismiss} title="Keep the session as it is">✕</button>
     </div>
   );
 }

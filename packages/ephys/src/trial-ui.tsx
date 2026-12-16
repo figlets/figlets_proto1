@@ -9,7 +9,7 @@ import { Heatmap, Histogram, PsthLines, quantileRange, smooth } from "@figlets/p
 import { useUnitView } from "./units-ui";
 import type { UnitView } from "./unit-view";
 import { NORMALIZE, regionPsths, type Normalize, type TrialPsth, type TrialDesign } from "./trials";
-import { UnitTrialRaster, TrialUnitRaster } from "./trial-rasters";
+import { UnitTrialRaster, TrialUnitRaster, RegionTrialRaster } from "./trial-rasters";
 import type { Unit } from "./ephys";
 import "./units-ui.css";
 
@@ -30,10 +30,11 @@ export function useSelectivityMetrics(psth: TrialPsth, view: UnitView) {
   }, [st.ready, view.list.length, psth, view]);
 }
 
-type Tab = "regions" | "heatmap" | "selectivity" | "unit" | "trial";
+type Tab = "regions" | "heatmap" | "selectivity" | "unit" | "region" | "trial";
 const TABS: [Tab, string, string][] = [
   ["regions", "Regions", "Population PSTHs per brain region"], ["heatmap", "Heatmap", "Every unit's PSTH"], ["selectivity", "Selectivity", "Which units tell the conditions apart"],
-  ["unit", "Unit raster", "The focused unit's spikes in every trial"], ["trial", "Trial raster", "Every unit's spikes in the trial at the playhead"],
+  ["unit", "Unit raster", "The focused unit's spikes in every trial"], ["region", "Region raster", "Every trial, the shown units of one region pooled (their rate as a colour strip)"],
+  ["trial", "Trial raster", "Every unit's spikes in the trial at the playhead"],
 ];
 
 /**
@@ -57,7 +58,7 @@ export function TrialAnalysisPanel({ psth, view, design, regionColor = () => "#9
   return (
     <div className="fg-units" style={{ overflow: "hidden" }}>
       <div className="fg-units-filters">
-        {TABS.filter(([t]) => D || (t !== "unit" && t !== "trial")).map(([t, l, h]) => <button key={t} title={h} className={`fg-chip${tab === t ? " on" : ""}`} onClick={() => setTab(t)}>{l}</button>)}
+        {TABS.filter(([t]) => D || (t !== "unit" && t !== "region" && t !== "trial")).map(([t, l, h]) => <button key={t} title={h} className={`fg-chip${tab === t ? " on" : ""}`} onClick={() => setTab(t)}>{l}</button>)}
         <span style={{ flex: 1 }} />
         <span className="fg-dim" title="The units shown in the Units panel (filter them there)">{units.length} of {V.list.length} units</span>
       </div>
@@ -67,6 +68,7 @@ export function TrialAnalysisPanel({ psth, view, design, regionColor = () => "#9
         {st.ready && tab === "heatmap" && <Population psth={psth} view={view} units={units} onUnit={onUnit} />}
         {st.ready && tab === "selectivity" && <Selectivity psth={psth} view={view} units={units} regionColor={regionColor} onColorBy={onColorBy} initial={initialContrast} />}
         {D && tab === "unit" && <UnitTrialRaster design={D} ephys={psth.ephys} view={view} onShowRaw={onShowRaw} />}
+        {D && tab === "region" && <RegionTrialRaster design={D} ephys={psth.ephys} view={view} onShowRaw={onShowRaw} regionColor={regionColor} />}
         {D && tab === "trial" && <TrialUnitRaster design={D} ephys={psth.ephys} view={view} onShowRaw={onShowRaw} />}
         {needsPsth && st.ready && <div className="fg-dim" style={{ fontSize: 11, marginTop: 8 }}>{psth.origin === "cache" ? "From the shared cache." : psth.detail}</div>}
       </div>
