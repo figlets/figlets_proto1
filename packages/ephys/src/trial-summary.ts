@@ -165,7 +165,7 @@ export function decodeColumns(buf: ArrayBuffer, n: number, columns: ColumnMeta[]
 
 // ---------------------------------------------------------------------------------- the index
 
-export type StudySession = SessionInfo & { summary: string; nUnits: number; population?: PopulationResult[] };
+export type StudySession = SessionInfo & { summary: string; nUnits: number; population?: PopulationResult[]; /** its trial PSTH set's cache prefix */ psth?: string };
 export type StudyIndexMeta = {
   version: number; kind: "trial-study-index"; design: string; summaryVersion: number; generation: number; builtAt: string;
   binS: number; alignments: SummaryAlignment[]; windows: SessionSummary["windows"]; baseline: string | null;
@@ -243,7 +243,7 @@ export function buildStudyIndex(o: { base?: StudyIndex | null; add: StudyAdditio
   }
   for (const a of add) {
     const S = a.summary, U = S.units, si = sessions.length;
-    sessions.push({ ...S.session, summary: a.prefix, nUnits: U.row.length, ...(S.population?.length ? { population: S.population } : {}) });
+    sessions.push({ ...S.session, summary: a.prefix, nUnits: U.row.length, ...(S.psthPrefix ? { psth: S.psthPrefix } : {}), ...(S.population?.length ? { population: S.population } : {}) });
     for (let i = 0; i < U.row.length; i++) {
       cols.session.push(si); cols.row.push(U.row[i]);
       cols.probe.push(str("probe", U.probe[i])); cols.region.push(str("region", U.region[i])); cols.beryl.push(str("beryl", U.beryl[i]));

@@ -7,10 +7,12 @@ import { UploadKeyLink, useUploadKey } from "@figlets/derived-cache";
 import { StudyBatch, type Prepare, type StudyBatchOptions } from "./batch";
 import { studyPage, type StudyConfig } from "./config";
 
-export function StudyBatchPage({ config: c, prepare, reads, shareSpikesSize = "≈ 100–300 MB each", sharePsthSize = "≈ 4 MB each", extraColumns }: {
+export function StudyBatchPage({ config: c, prepare, reads, extraSets, shareSpikesSize = "≈ 100–300 MB each", sharePsthSize = "≈ 4 MB each", extraColumns }: {
   config: StudyConfig; prepare: Prepare;
   /** what a session costs to read, e.g. "the trials and the spike times (from the shared cache, or ~250 MB from the NWB file)" */
   reads: ReactNode;
+  /** the app's own sets (StudyConfig.sets), in words, e.g. "each tone's pupil and running state" */
+  extraSets?: ReactNode;
   shareSpikesSize?: string; sharePsthSize?: string;
   /** extra columns for the CSV report */
   extraColumns?: (meta: Record<string, unknown>) => Record<string, string | number>;
@@ -43,7 +45,8 @@ export function StudyBatchPage({ config: c, prepare, reads, shareSpikesSize = "�
       </div>
 
       <div className="fg-card" style={{ lineHeight: 1.55, fontSize: 12.5 }}>
-        <div>For each session it opens the NWB file on DANDI and reads {reads}, computes the trial PSTHs and the per-unit tests, and {dry ? "summarises them" : "uploads a summary (≈ 150 kB) to the shared cache"}. Every {opts.indexEvery} sessions, and at the end, it {dry ? "rebuilds" : "publishes a new generation of"} the study index the study view reads. Sessions already summarised in the cache are skipped, so you can stop and resume later, here or in another browser.</div>
+        <div>For each session it opens the NWB file on DANDI and reads {reads}, computes the trial PSTHs and the per-unit tests, and summarises them. Every {opts.indexEvery} sessions, and at the end, it {dry ? "rebuilds" : "publishes a new generation of"} the study index the study view reads.</div>
+        <div style={{ marginTop: 6 }}>It first checks, for every session, which of the sets it needs are already in the shared cache: the spike times, {extraSets ? <>{extraSets}, </> : null}the trial PSTHs and the summary. A session that has them all is done; the others are redone, and {dry ? "(with an upload key) " : ""}what was missing is shared: spike times {shareSpikesSize}, trial PSTHs {sharePsthSize}, a summary ≈ 150 kB. So you can stop and resume later, here or in another browser, and a new version of the design or of the summaries is picked up by itself.</div>
         {dry
           ? <div style={{ marginTop: 6, color: "#ffd36b" }}>No upload key: this is a <b>dry run</b>. Nothing is uploaded; the study index is kept in this browser, and the study view can preview it (<a href={`${study}?local=1`} target="_blank" rel="noopener">study view, preview</a>). Add an upload key (top right) to share the results.</div>
           : <div style={{ marginTop: 6 }} className="fg-dim">Uploading as <b style={{ color: "var(--fg-text)" }}>{who?.name ?? "…"}</b>.</div>}
@@ -51,12 +54,6 @@ export function StudyBatchPage({ config: c, prepare, reads, shareSpikesSize = "�
       </div>
 
       <div className="fg-card fg-row" style={{ flexWrap: "wrap", gap: 16, fontSize: 12.5 }}>
-        <label title="Upload each session's spike-time set too, so its session page loads spikes from the cache">
-          <input type="checkbox" checked={opts.shareSpikes} disabled={busy || dry} onChange={(e) => setOpts({ ...opts, shareSpikes: e.target.checked })} /> also share the spike-time sets <span className="fg-dim">({shareSpikesSize})</span>
-        </label>
-        <label title="Upload each session's trial PSTHs too, so its session page's trial analysis loads at once">
-          <input type="checkbox" checked={opts.sharePsth} disabled={busy || dry} onChange={(e) => setOpts({ ...opts, sharePsth: e.target.checked })} /> also share the trial PSTHs <span className="fg-dim">({sharePsthSize})</span>
-        </label>
         <label>update the index every <input type="number" min={1} max={500} value={opts.indexEvery} disabled={busy} onChange={(e) => setOpts({ ...opts, indexEvery: Math.max(1, Number(e.target.value) || 10) })} style={{ width: 52 }} /> sessions</label>
       </div>
 

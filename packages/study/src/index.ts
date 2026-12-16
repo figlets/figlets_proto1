@@ -3,7 +3,7 @@
 // regions have more units passing each test than chance, how that varies between sessions, pooled
 // PSTHs, units in the brain) with links back to the sessions, where a banner offers what was asked.
 // The app supplies a StudyConfig (dandiset, sessions, design version) and a `prepare` per session.
-export { studyVersion, summaryPrefix, indexPrefix, sessionUrl, studyPage, batchPage, SUMMARY_FILES, INDEX_FILES, type StudyConfig, type StudyEntry } from "./config";
+export { studyVersion, summaryPrefix, indexPrefix, spikesPrefix, requiredSets, sessionUrl, studyPage, batchPage, SUMMARY_FILES, INDEX_FILES, type StudyConfig, type StudyEntry, type StudySet } from "./config";
 export { loadCachedIndex, localIndex, fetchSummary, type LoadedIndex } from "./data";
 export { StudyBatch, abortable, follow, type Prepare, type PrepareTools, type PreparedSession, type StudyJob, type StudyBatchOptions } from "./batch";
 export { StudyBatchPage } from "./batch-page";

@@ -146,7 +146,8 @@ and examples/auditory-cortex (`study.ts`, `batch.tsx`, `study-app.tsx`) are the 
    opens a session and reads what the design needs, reporting stages (`ctx.stage`, `tools.follow`),
    and returns `{ephys, design, info}`; skip a session with `throw new SkipJob(why)`. The rest
    (spikes, units, PSTHs, summary, uploads, the index generations, a dry run without an upload key)
-   is the package's.
+   is the package's. Declare any derived set of your own in `StudyConfig.sets`, so the job knows a
+   session missing it needs redoing; everything computed is shared.
 3. **The study page** (`study-app.tsx`): `<StudyPage config atlas divisions testColors defaultSplit about>`.
    Without an atlas there's no brain view; with one region (e.g. a recording all in auditory
    cortex, `EphysSchema.region`) the region opens at once.

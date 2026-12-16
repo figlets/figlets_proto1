@@ -32,6 +32,6 @@ const prepare: Prepare = async (ctx, t) => {
 };
 
 export function BatchApp() {
-  return <StudyBatchPage config={AC_STUDY} prepare={prepare} shareSpikesSize="≈ 30 MB each"
+  return <StudyBatchPage config={AC_STUDY} prepare={prepare} shareSpikesSize="≈ 30 MB each" extraSets="each tone's pupil and running state"
     reads={<>the tones, the pupil and running recordings (≈ 120 MB for a 2-hour session, unless the tone states are in the shared cache) and the spike times (from the shared cache, or ≈ 40 MB from the file)</>} />;
 }

@@ -54,6 +54,10 @@ export class ToneSession extends NwbSession {
   get resources() { return [this.tones, this.silence, this.running, this.pupil, this.states, ...this.ephys.resources]; }
 }
 
+/** where a session's tone states live in the shared cache */
+export const toneStatesPrefix = (dandisetVersion: string, asset: string) =>
+  setPrefix({ namespace: "dandi", source: [DANDISET, dandisetVersion, asset], transform: "tone-states", version: 1 });
+
 /** the window before each tone over which pupil and running are averaged (s) */
 export const STATE_WINDOW: [number, number] = [-0.5, 0];
 const SERIES = { pupil: `${B}/PupilTracking/pupil_diameter`, speed: `${B}/running_speed` };
@@ -71,10 +75,7 @@ export class ToneStates extends DerivedSet {
   constructor(private S: ToneSession) {
     super("tone-states", "Pupil and running at each tone", { uploadLabel: "Sharing the tone states to the cache", cost: "reads the pupil and running recordings, ~120 MB for a 2-hour session" }, "behavior");
   }
-  protected async prefix() {
-    const S = this.S, version = await dandisetVersion(S.dandiset);
-    return setPrefix({ namespace: "dandi", source: [S.dandiset, version, S.mainAsset.asset_id], transform: "tone-states", version: 1 });
-  }
+  protected async prefix() { return toneStatesPrefix(await dandisetVersion(this.S.dandiset), this.S.mainAsset.asset_id); }
   protected async compute(progress: (f: number, what: string) => void) {
     const S = this.S, T = S.tones; await T.load();
     const n = T.length, out = new Float32Array(2 * n).fill(NaN);

@@ -9,13 +9,20 @@ import { BatchRun, SkipJob, errText, fmtBytes, type JobContext, type JobOutcome,
 import { cache, getStoredUploadKey, readSet, UploadTask, latestGeneration } from "@figlets/derived-cache";
 import { dandisetVersion } from "@figlets/nwb";
 import { TrialPsth, summarizeTrialPsth, parseSummary, buildStudyIndex, StudyIndex, type EphysData, type TrialDesign, type SessionInfo, type StudyAddition, type Unit } from "@figlets/ephys";
-import { summaryPrefix, indexPrefix, SUMMARY_FILES, INDEX_FILES, type StudyConfig, type StudyEntry } from "./config";
+import { summaryPrefix, indexPrefix, requiredSets, SUMMARY_FILES, INDEX_FILES, type StudyConfig, type StudyEntry, type StudySet } from "./config";
 import { loadCachedIndex, localIndex } from "./data";
 
-export type StudyJob = StudyEntry & { prefix: string };
+/** a session to do: its summary's prefix, every set it needs, and which of them aren't in the cache yet */
+export type StudyJob = StudyEntry & { prefix: string; sets: StudySet[]; missing: string[] };
 /** the lifetime asked for summaries and the index (the cache service caps it at its maximum) */
 const TTL_DAYS = 365;
-export type StudyBatchOptions = { shareSpikes: boolean; sharePsth: boolean; indexEvery: number };
+export type StudyBatchOptions = { indexEvery: number };
+/** which of the sets aren't in the shared cache (checked `concurrency` at a time) */
+async function missingSets(sets: StudySet[]): Promise<string[]> {
+  const ok = await Promise.all(sets.map((x) => cache.exists(x.prefix).catch(() => false)));
+  return sets.filter((_, i) => !ok[i]).map((x) => x.id);
+}
+const needs = (j: StudyJob) => j.missing.map((id) => j.sets.find((x) => x.id === id)?.label ?? id).join(", ");
 
 /** wait for p, or throw when the run is stopped */
 export function abortable<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -59,7 +66,7 @@ export type Prepare = (ctx: JobContext<StudyJob>, tools: PrepareTools) => Promis
 
 export class StudyBatch {
   readonly run: BatchRun<StudyJob>;
-  opts: StudyBatchOptions = { shareSpikes: false, sharePsth: true, indexEvery: 10 };
+  opts: StudyBatchOptions = { indexEvery: 10 };
   version = "";
   /** summaries in memory (computed in this run, or fetched for the index) */
   private summaries = new Map<string, StudyAddition>();
@@ -75,7 +82,11 @@ export class StudyBatch {
   }
   get dryRun() { return !getStoredUploadKey(); }
 
-  /** list the sessions and look up which already have a summary in the cache */
+  /**
+   * List the sessions and look up, for each, which of the sets it needs are already in the cache
+   * (spike times, the app's sets, the summary, and its trial PSTHs where the index knows them). A
+   * session with all of them is done; the others are redone, and only what's missing is shared.
+   */
   async survey(onProgress: (done: number, total: number, what: string) => void) {
     const R = this.run, c = this.config;
     onProgress(0, 0, "listing the sessions on DANDI");
@@ -83,33 +94,44 @@ export class StudyBatch {
     const list = await c.listSessions();
     this.sessionsListed = list.length;
     R.addLog(`DANDI:${c.dandiset} version ${this.version}: ${list.length} sessions`);
-    const metas: StudyJob[] = list.map((e) => ({ ...e, prefix: summaryPrefix(c, this.version, e.asset) }));
-    R.setJobs(metas.map((m) => ({ id: m.id, label: m.label, meta: m })));
-    let done = 0, next = 0, cached = 0;
-    const worker = async () => {
-      while (next < metas.length) {
-        const m = metas[next++];
-        const ok = await cache.exists(m.prefix).catch(() => false);
-        if (ok) { const j = R.get(m.id)!; j.status = "cached"; j.note = "summary already in the shared cache"; cached++; }
-        onProgress(++done, metas.length, "checking the shared cache");
-        R.changed();
-      }
-    };
-    await Promise.all(Array.from({ length: 8 }, worker));
-    R.addLog(`${cached} of ${metas.length} sessions already have a summary in the shared cache`);
-    onProgress(done, metas.length, "loading the study index");
+    onProgress(0, list.length, "loading the study index");
     try {
       const L = await loadCachedIndex(c);
       if (L) { this.index = { index: L.index, generation: L.generation, source: "cache" }; R.addLog(`study index: generation ${L.generation} with ${L.index.meta.sessions.length} sessions, ${L.index.nUnits} units (${fmtBytes(L.bytes)})`); }
       else R.addLog("no study index in the shared cache yet");
     } catch (e) { R.addLog(`couldn't load the study index: ${errText(e)}`, "warn"); }
+    // the PSTH sets' prefixes depend on each session's trials: known only for sessions in the index
+    const psthOf = new Map((this.index?.index.meta.sessions ?? []).filter((s) => s.psth).map((s) => [s.id, s.psth!]));
+    const metas: StudyJob[] = list.map((e) => {
+      const sets = requiredSets(c, e, this.version), psth = psthOf.get(e.id);
+      if (psth) sets.splice(sets.length - 1, 0, { id: "psth", label: "trial PSTHs", prefix: psth });
+      return { ...e, prefix: summaryPrefix(c, this.version, e.asset), sets, missing: [] };
+    });
+    R.setJobs(metas.map((m) => ({ id: m.id, label: m.label, meta: m })));
+    let done = 0, next = 0;
+    const worker = async () => {
+      while (next < metas.length) {
+        const m = metas[next++], j = R.get(m.id)!;
+        m.missing = await missingSets(m.sets);
+        if (!m.missing.length) { j.status = "cached"; j.note = "everything in the shared cache"; }
+        else j.note = `needs ${needs(m)}`;
+        onProgress(++done, metas.length, "checking the shared cache");
+        R.changed();
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    const complete = metas.filter((m) => !m.missing.length).length, tally = new Map<string, number>();
+    for (const m of metas) for (const id of m.missing) tally.set(id, (tally.get(id) ?? 0) + 1);
+    R.addLog(`${complete} of ${metas.length} sessions have everything in the shared cache${tally.size ? `; missing: ${[...tally].map(([id, n]) => `${metas[0].sets.find((x) => x.id === id)?.label ?? id} in ${n}`).join(", ")}` : ""}`);
     R.changed(true);
   }
 
   private async work(ctx: JobContext<StudyJob>): Promise<JobOutcome> {
     const { job, signal } = ctx, m = job.meta, share = !this.dryRun;
-    // somebody else may have done it since the survey
-    if (await cache.exists(m.prefix).catch(() => false)) return { status: "cached", note: "summary appeared in the shared cache meanwhile" };
+    // somebody else may have done some of it since the survey
+    m.missing = await missingSets(m.sets);
+    if (!m.missing.length) return { status: "cached", note: "everything appeared in the shared cache meanwhile" };
+    ctx.log(`needs ${needs(m)}`);
     let prep: PreparedSession | null = null, P: TrialPsth | null = null;
     const uploads: UploadTask[] = [], closers: (() => void)[] = [], counters: (() => number)[] = [];
     let summaryUp = 0;
@@ -128,7 +150,7 @@ export class StudyBatch {
       closers.push(() => E.session.h5?.close());
 
       let st = ctx.stage("spikes", "Spike times");
-      E.spikesPolicy = share && this.opts.shareSpikes ? "share" : "memory";
+      E.spikesPolicy = share ? "share" : "memory";
       E.onUpload = (t) => uploads.push(t);
       await follow(E.spikes, st, signal);
       if (!E.spikes.ready) throw new SkipJob(`no spike times (${E.spikes.absentNote ?? "absent"})`);
@@ -145,7 +167,7 @@ export class StudyBatch {
       st = ctx.stage("psth", "Trial PSTHs and tests");
       const design = prep.design;
       P = new TrialPsth(E, async () => design);
-      P.opts.computeWithoutKey = true; P.opts.share = share && this.opts.sharePsth;
+      P.opts.computeWithoutKey = true; P.opts.share = share;
       P.onUpload = (t) => uploads.push(t);
       await follow(P, st, signal);
       if (!P.ready) throw new Error(`trial PSTHs: ${P.state.status}${P.absentNote ? ` (${P.absentNote})` : ""}`);
@@ -165,7 +187,8 @@ export class StudyBatch {
       const nUnits = units.filter((u) => u.index < P!.nUnits).length;
       const { summary, files } = summarizeTrialPsth(P, units, { session: prep.info, ...prep.summarize });
       const sigs = summary.contrasts.map((c) => `${c.label.toLowerCase()} ${summary.units.p[c.id].filter((p) => p != null && p < 0.01).length}`).join(", ");
-      if (share) {
+      const summaryThere = !m.missing.includes("summary");
+      if (share && !summaryThere) {
         const t = new UploadTask(`summary-${m.id}`, "Share the summary", m.prefix, files, TTL_DAYS);
         const off = t.onChange(() => { summaryUp = t.bytesUploaded; st.progress(t.state.progress ?? 0, t.detail); });
         await abortable(t.load(), signal).finally(off);
@@ -173,9 +196,9 @@ export class StudyBatch {
       }
       this.summaries.set(m.id, { prefix: m.prefix, ...parseSummary(files) });
       if (!share) await localIndex(this.config).saveSummary(m.id, files).catch((e) => ctx.log(`couldn't keep the summary in this browser: ${errText(e)}`, "warn"));
-      st.done(`${nUnits} units · p < 0.01: ${sigs}`);
+      st.done(`${nUnits} units · p < 0.01: ${sigs}${summaryThere ? " · the summary was already in the cache" : ""}`);
       tally();
-      return { status: "done", note: `${nUnits} units in ${summary.regions.length} region${summary.regions.length === 1 ? "" : "s"} · ${sigs}${warn.length ? ` · ${warn.length} upload warning${warn.length > 1 ? "s" : ""}` : ""}` };
+      return { status: "done", note: `${share ? `shared ${needs(m)} · ` : ""}${nUnits} units in ${summary.regions.length} region${summary.regions.length === 1 ? "" : "s"} · ${sigs}${warn.length ? ` · ${warn.length} upload warning${warn.length > 1 ? "s" : ""}` : ""}` };
     } finally {
       clearInterval(ticker); tally();
       for (const f of closers) { try { f(); } catch { /* already closed */ } }
